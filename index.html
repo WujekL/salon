@@ -211,6 +211,7 @@
 // settings = { tiers: [{ from, rate }] for service turnover, prodTiers: [{ from, rate }] for product sales turnover }
 // Commission = whole monthly turnover × rate of the highest tier reached (separately for services and sales).
 const KEY = 'salon.v1';
+const APP_VERSION = 'v19'; // keep in step with VERSION in sw.js
 // Wording that depends on the phone: iPhone → iCloud Drive, Android → Dysk Google.
 const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const CLOUD = IS_IOS ? 'iCloud Drive' : 'Dysk Google';
@@ -825,8 +826,16 @@ function renderSettings() {
       <p class="help">Wczytanie kopii <b>zastępuje</b> wszystkie obecne dane w aplikacji (obecny stan zostanie najpierw zapisany jako kopia automatyczna).</p>
       <button class="btn secondary block" id="imp">Wczytaj plik kopii…</button>
       <input type="file" id="file" accept=".json,application/json" hidden>
+    </div>
+
+    <div class="section-title"><span>Aplikacja</span></div>
+    <div class="card">
+      <div class="comm-line"><span>Wersja</span><b>${APP_VERSION}</b></div>
+      <p class="help">Po wgraniu nowej wersji na GitHub odczekaj ok. 2–3 minuty, aż strona się odświeży, a potem stuknij przycisk poniżej. Dane klientów zostają bez zmian.</p>
+      <button class="btn secondary block" id="upd">Sprawdź aktualizacje</button>
     </div>`;
   drawSnapshots();
+  document.getElementById('upd').onclick = checkForUpdate;
   $main.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
     const box = document.getElementById(b.dataset.add);
     box.insertAdjacentHTML('beforeend', tierRow()); box.lastElementChild.querySelector('input').focus();
@@ -1003,8 +1012,32 @@ function ask(message, okLabel = 'Usuń') {
   });
 }
 
+// ---------- Updates ----------
+// "Sprawdź aktualizacje": ask the service worker to re-check sw.js, drop cached app files (only the app's
+// code – client data lives in localStorage/IndexedDB and is untouched), then reload with a cache-busting
+// address so neither the phone nor GitHub's CDN can serve an old copy.
+async function checkForUpdate() {
+  if (!navigator.onLine) return toast('Brak internetu – połącz się i spróbuj ponownie');
+  const btn = document.getElementById('upd'); if (btn) { btn.disabled = true; btn.textContent = 'Sprawdzam…'; }
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) await reg.update().catch(() => {});
+    if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+  } catch {}
+  meta.updateCheckedFrom = APP_VERSION; saveMeta();
+  location.replace(location.pathname + '?u=' + Date.now());
+}
+function afterUpdateCheck() {
+  if (location.search.includes('u=')) history.replaceState(null, '', location.pathname);
+  if (meta.updateCheckedFrom) {
+    toast(meta.updateCheckedFrom === APP_VERSION ? `Masz najnowszą wersję (${APP_VERSION})` : `Zaktualizowano do wersji ${APP_VERSION}`);
+    delete meta.updateCheckedFrom; saveMeta();
+  }
+}
+
 applyTheme();
 render();
+afterUpdateCheck();
 checkBackups();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
