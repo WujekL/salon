@@ -211,13 +211,14 @@
 // Data model: clients[]; visits[] = { id, clientId, date, services: [{ kind: 'service'|'product', name, desc, price }] }
 // settings = { tiers: [{ from, rate }] for service turnover, prodTiers: [{ from, rate }] for product sales turnover }
 // Commission = whole monthly turnover × rate of the highest tier reached (separately for services and sales).
-const KEY = 'salon.v1';
-const APP_VERSION = 'v20'; // keep in step with VERSION in sw.js
+const LEGACY_KEY = 'salon.v1'; // storage used up to v20 – after the move to IndexedDB it is left untouched as a fallback
+const APP_VERSION = 'v21'; // keep in step with version.json
 // Wording that depends on the phone: iPhone → iCloud Drive, Android → Dysk Google.
 const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const CLOUD = IS_IOS ? 'iCloud Drive' : 'Dysk Google';
 const THEME_HINT = IS_IOS ? "iPhone'a (Ustawienia → Ekran i jasność)" : 'telefonu (Ustawienia → Wyświetlacz → Tryb ciemny)';
-let db = load();
+let db = { clients: [], visits: [], settings: { tiers: [], prodTiers: [] }, catalog: { service: [], product: [] } }; // filled by boot()
+let dataRev = 0; // bumped on every change – tells whether a prepared backup file is still current
 // Every load, file import and snapshot restore goes through here: rebuilds the data from known fields only,
 // forcing ids to [a-z0-9_-], dates to YYYY-MM-DD, prices to numbers and texts to strings – so a tampered
 // backup file cannot smuggle markup or code into the page.
@@ -252,12 +253,73 @@ function buildCatalog(d) {
   if (!d.visits.length) c.service = ['Strzyżenie damskie', 'Strzyżenie męskie', 'Koloryzacja', 'Modelowanie'].map(name => ({ id: newId(), name, price: null }));
   return c;
 }
-function load() {
-  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.clients)) return normalize(d); } catch {}
-  return normalize({ clients: [], visits: [] });
-}
-function save() { localStorage.setItem(KEY, JSON.stringify(db)); }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+// ---------- Data storage (IndexedDB) ----------
+// Database 'salon-data' (built into the phone's browser, local only):
+//   store 'months' = { ym: '2026-11', visits: [...] } – one record per month: loads fast, and a change rewrites
+//                    only its own month (~20 ms even with 300k visits);
+//   store 'kv'     = { k: 'clients' | 'settings' | 'catalog' | 'schema', v }.
+// The whole data set is kept in memory (db) while the app runs; persist() writes back what changed.
+const DATA_DB = 'salon-data';
+let dataDbP = null;
+function dataDb() {
+  return dataDbP ||= new Promise((res, rej) => {
+    const r = indexedDB.open(DATA_DB, 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('months', { keyPath: 'ym' }); r.result.createObjectStore('kv', { keyPath: 'k' }); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+function dataTx(mode, fn) {
+  return dataDb().then(d => new Promise((res, rej) => {
+    const t = d.transaction(['months', 'kv'], mode); fn(t.objectStore('months'), t.objectStore('kv'));
+    t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('AbortError'));
+  }));
+}
+const monthOf = v => v.date.slice(0, 7);
+async function readAllData() {
+  const d = await dataDb();
+  return new Promise((res, rej) => {
+    const t = d.transaction(['months', 'kv']), m = t.objectStore('months').getAll(), k = t.objectStore('kv').getAll();
+    t.oncomplete = () => res({ months: m.result, kv: Object.fromEntries(k.result.map(x => [x.k, x.v])) });
+    t.onerror = () => rej(t.error);
+  });
+}
+// Full replace – used for the first move from localStorage, file import and snapshot restore.
+function writeAllData(data) {
+  dataRev++;
+  const buckets = {}; data.visits.forEach(v => (buckets[monthOf(v)] ||= []).push(v));
+  return dataTx('readwrite', (m, k) => {
+    m.clear(); k.clear();
+    Object.entries(buckets).forEach(([ym, visits]) => m.put({ ym, visits }));
+    k.put({ k: 'clients', v: data.clients }); k.put({ k: 'settings', v: data.settings }); k.put({ k: 'catalog', v: data.catalog }); k.put({ k: 'schema', v: 1 });
+  });
+}
+// Save a change that is already applied to db. what = { months: ['2026-11', …], clients, settings, catalog }.
+function persist(what) {
+  dataRev++;
+  const p = dataTx('readwrite', (m, k) => {
+    for (const ym of new Set(what.months || [])) { const visits = db.visits.filter(v => v.date.startsWith(ym)); visits.length ? m.put({ ym, visits }) : m.delete(ym); }
+    if (what.clients) k.put({ k: 'clients', v: db.clients });
+    if (what.settings) k.put({ k: 'settings', v: db.settings });
+    if (what.catalog) k.put({ k: 'catalog', v: db.catalog });
+  });
+  p.catch(saveFailed);
+  return p;
+}
+// Never lose a change silently: the change is still in memory, so a backup made now still contains it.
+function saveFailed(err) {
+  console.error(err);
+  if (document.querySelector('.save-failed')) return;
+  const back = document.createElement('div'); back.className = 'ask-back save-failed';
+  back.innerHTML = `<div class="ask" role="alertdialog" aria-modal="true"><p><b>Nie udało się zapisać zmian</b><br><span class="sub">${esc(err && (err.name || err.message) || 'błąd zapisu')}</span></p>
+    <p class="help">Ostatnia zmiana jest widoczna na ekranie, ale nie zapisała się w telefonie – po zamknięciu aplikacji zniknie.
+    Zrób teraz kopię zapasową (zawiera też tę zmianę), a potem zwolnij miejsce w telefonie.</p>
+    <div style="display:grid;gap:10px"><button type="button" class="btn" data-b>Zapisz kopię</button><button type="button" class="btn ghost" data-x>Zamknij</button></div></div>`;
+  document.body.appendChild(back);
+  back.querySelector('[data-x]').onclick = () => back.remove();
+  back.querySelector('[data-b]').onclick = e => backupNow(e.currentTarget);
+}
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -374,19 +436,30 @@ function renderClients() {
   q.oninput = () => { state.query = q.value; drawList(); };
   drawList();
 }
+// Date of each client's latest visit – one pass over all visits, rebuilt only after a change (dataRev).
+let lastVisitCache = { rev: -1, map: {} };
+function lastVisitByClient() {
+  if (lastVisitCache.rev === dataRev && lastVisitCache.db === db) return lastVisitCache.map;
+  const map = {};
+  for (const v of db.visits) if (v.clientId && (!map[v.clientId] || v.date > map[v.clientId])) map[v.clientId] = v.date;
+  lastVisitCache = { rev: dataRev, db, map };
+  return map;
+}
+const collator = new Intl.Collator('pl');
 function drawList() {
   const q = state.query.trim().toLowerCase(), qd = q.replace(/\D/g, '');
+  const lastOf = lastVisitByClient();
   const items = db.clients
     .filter(c => !q || `${c.firstName} ${c.lastName} ${c.lastName} ${c.firstName} ${c.phone}`.toLowerCase().includes(q) || (qd && c.phone.replace(/\D/g, '').includes(qd)))
-    .sort((a, b) => a.lastName.localeCompare(b.lastName, 'pl') || a.firstName.localeCompare(b.firstName, 'pl'));
+    .sort((a, b) => collator.compare(a.lastName, b.lastName) || collator.compare(a.firstName, b.firstName));
   const el = document.getElementById('lst');
   if (!db.clients.length) { el.innerHTML = `<div class="empty">Brak klientów.<br><br><button class="btn" id="first">Dodaj pierwszego klienta</button></div>`; document.getElementById('first').onclick = () => clientForm(); return; }
   if (!items.length) { el.innerHTML = `<div class="empty">Nic nie znaleziono.</div>`; return; }
   el.innerHTML = `<div class="list">${items.map(c => {
-    const last = visitsOf(c.id)[0];
+    const last = lastOf[c.id];
     return `<button class="row" data-id="${c.id}"><div class="avatar">${initials(c)}</div>
       <div class="grow"><div class="title">${esc(c.lastName)} ${esc(c.firstName)}</div>
-      <div class="sub">${esc(c.phone)}${last ? ' · ostatnio ' + fmtDate(last.date) : ''}</div></div><span class="chev">›</span></button>`;
+      <div class="sub">${esc(c.phone)}${last ? ' · ostatnio ' + fmtDate(last) : ''}</div></div><span class="chev">›</span></button>`;
   }).join('')}</div>`;
   el.querySelectorAll('.row').forEach(r => r.onclick = () => { state.clientId = r.dataset.id; render(); window.scrollTo(0, 0); });
 }
@@ -424,7 +497,7 @@ function renderClient() {
   document.getElementById('addv').onclick = () => visitForm(c);
   document.getElementById('phone')?.addEventListener('click', e => { e.preventDefault(); phoneMenu(c); });
   const cq = document.getElementById('cq');
-  if (cq) cq.oninput = () => { state.cq = cq.value; drawClientVisits(c, visits); };
+  if (cq) cq.oninput = debounce(() => { state.cq = cq.value; drawClientVisits(c, visits); }, 150);
   drawClientVisits(c, visits);
 }
 // Tap on the phone number → choose call or SMS.
@@ -493,15 +566,16 @@ function clientForm(c) {
     if (!d.firstName || !d.lastName || !d.phone) { toast('Uzupełnij imię, nazwisko i telefon'); return false; }
     if (isNew) { const nc = { id: uid(), ...d, createdAt: new Date().toISOString() }; db.clients.push(nc); state.clientId = nc.id; }
     else Object.assign(c, d);
-    save(); render(); toast('Zapisano');
+    persist({ clients: true }); render(); toast('Zapisano');
   }, isNew ? 'Dodaj' : 'Zapisz');
   if (isNew) setTimeout(() => s.form.firstName.focus(), 250);
   s.el.querySelector('#del')?.addEventListener('click', async () => {
     const n = visitsOf(c.id).length;
     if (!await ask(`Usunąć klienta ${fullName(c)}${n ? ` i ${n} wizyt(y) z kartoteki` : ''}? Tego nie da się cofnąć.`)) return;
+    const months = db.visits.filter(v => v.clientId === c.id).map(monthOf);
     db.clients = db.clients.filter(x => x.id !== c.id);
     db.visits = db.visits.filter(v => v.clientId !== c.id);
-    save(); s.close(); state.clientId = null; render(); toast('Usunięto klienta');
+    persist({ clients: true, months }); s.close(); state.clientId = null; render(); toast('Usunięto klienta');
   });
 }
 
@@ -555,10 +629,10 @@ function visitForm(c, v) {
       items.push({ kind, name, desc, price });
     }
     if (!items.length) { toast('Dodaj co najmniej jedną usługę lub sprzedaż'); return false; }
-    const home = f.home.checked;
+    const home = f.home.checked, months = [date.slice(0, 7)];
     if (isNew) db.visits.push({ id: uid(), clientId: c ? c.id : null, date, home, services: items });
-    else Object.assign(v, { date, home, services: items });
-    save(); render();
+    else { months.push(monthOf(v)); Object.assign(v, { date, home, services: items }); }
+    persist({ months }); render();
     const hb = rangeBounds(state.hrange);
     toast(date < hb.from || date > hb.to ? `Zapisano z datą ${fmtDate(date)} – poza zakresem Historii (${RANGES.find(x => x[0] === state.hrange.key)[1].toLowerCase()})` : `Zapisano z datą ${fmtDate(date)}`);
   }, isNew ? 'Dodaj' : 'Zapisz');
@@ -598,7 +672,7 @@ function visitForm(c, v) {
   s.el.querySelector('#del')?.addEventListener('click', async () => {
     if (!await ask('Usunąć tę wizytę? Tego nie da się cofnąć.')) return;
     db.visits = db.visits.filter(x => x.id !== v.id);
-    save(); s.close(); render(); toast('Usunięto wizytę');
+    persist({ months: [monthOf(v)] }); s.close(); render(); toast('Usunięto wizytę');
   });
 }
 
@@ -607,11 +681,13 @@ function renderHistory() {
   $top.innerHTML = `<h1>Historia</h1>`;
   $main.innerHTML = `${rangeControl(state.hrange)}
     <input class="search" id="hq" type="search" placeholder="Szukaj (klient, telefon, usługa, produkt)" value="${esc(state.hquery)}"><div id="hl"></div>`;
-  bindRange(state.hrange, renderHistory);
+  bindRange(state.hrange, () => { state.hlimit = HISTORY_PAGE; renderHistory(); });
   const q = document.getElementById('hq');
-  q.oninput = () => { state.hquery = q.value; drawHistory(); };
+  q.oninput = debounce(() => { state.hquery = q.value; state.hlimit = HISTORY_PAGE; drawHistory(); }, 300);
   drawHistory();
 }
+// History shows the newest HISTORY_PAGE visits and adds more on "Pokaż więcej" (count and total always cover the whole range).
+const HISTORY_PAGE = 100;
 function drawHistory() {
   const q = state.hquery.trim().toLowerCase(), qd = q.replace(/\D/g, '');
   const b = rangeBounds(state.hrange);
@@ -634,7 +710,8 @@ function drawHistory() {
   // Grouped by the date the service was performed (newest first), with the day's total.
   const dayTotals = {}; list.forEach(({ v }) => dayTotals[v.date] = (dayTotals[v.date] || 0) + visitTotal(v));
   let html = `<div class="sub" style="margin:0 4px 4px">${n} ${word} · razem <b>${money(total)}</b></div>`, day = '';
-  for (const { v, c } of list) {
+  const limit = state.hlimit || HISTORY_PAGE, shown = list.slice(0, limit), rest = n - shown.length;
+  for (const { v, c } of shown) {
     if (v.date !== day) {
       day = v.date;
       const label = new Date(day + 'T12:00').toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -645,8 +722,10 @@ function drawHistory() {
       ${v.services.map(itemHtml).join('')}
     </button>`;
   }
+  if (rest > 0) html += `<button class="btn secondary block" id="hMore" style="margin-top:4px">Pokaż więcej (jeszcze ${rest} ${plural(rest, 'wizyta', 'wizyty', 'wizyt')})</button>`;
   el.innerHTML = html + more;
   bindShowAll();
+  document.getElementById('hMore')?.addEventListener('click', () => { const y = window.scrollY; state.hlimit = limit + HISTORY_PAGE; drawHistory(); window.scrollTo(0, y); });
   el.querySelectorAll('.visit').forEach(bt => bt.onclick = () => {
     const v = db.visits.find(x => x.id === bt.dataset.v);
     if (v.clientId == null) return visitForm(null, v);
@@ -677,8 +756,8 @@ function breakdown(title, rows, cls) {
       <div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(n)} <span class="sub">× ${r.n}</span></span><span class="price">${money(r.sum)}</span></div>
       <div class="bar ${cls}"><i style="width:${(r.sum / max * 100).toFixed(1)}%"></i></div></div>`).join('')}</div>`;
 }
-function commissionCard(ym) {
-  const { salonT: svcT, prodT, homeT } = splitItems(db.visits.filter(v => v.date.startsWith(ym)));
+function commissionCard(ym, monthVisits) {
+  const { salonT: svcT, prodT } = splitItems(monthVisits);
   const cs = commission(svcT, db.settings.tiers), cp = commission(prodT, db.settings.prodTiers);
   const isCurrent = ym === todayISO().slice(0, 7);
   const progress = (c, T, what) => {
@@ -710,11 +789,14 @@ function renderSummary() {
   let comm;
   if (!hasTiers) comm = setTiers;
   else {
-    const dates = db.visits.map(v => v.date).sort();
-    const from = r.key === 'all' ? (dates[0] || todayISO()) : b.from;
+    let first = todayISO(); if (r.key === 'all') for (const v of db.visits) if (v.date < first) first = v.date;
+    const from = r.key === 'all' ? first : b.from;
     const to = [b.to, todayISO()].sort()[0];
     const months = to < from ? [] : monthsBetween(from.slice(0, 7), to.slice(0, 7)).reverse();
-    comm = months.length ? months.map(commissionCard).join('') : `<div class="empty">Brak miesięcy w zakresie.</div>`;
+    // one pass: visits of every month shown (whole months, also beyond the range edges)
+    const want = new Set(months), byMonth = {};
+    for (const v of db.visits) { const ym = v.date.slice(0, 7); if (want.has(ym)) (byMonth[ym] ||= []).push(v); }
+    comm = months.length ? months.map(ym => commissionCard(ym, byMonth[ym] || [])).join('') : `<div class="empty">Brak miesięcy w zakresie.</div>`;
     comm += `<p class="help" style="margin:0 4px">Prowizja dotyczy tylko salonu i liczona jest za pełne miesiące kalendarzowe: od całego obrotu według osiągniętego progu – osobno dla usług w salonie i osobno dla sprzedaży.</p>`;
   }
 
@@ -770,13 +852,13 @@ function catForm(kind, item) {
     if (pr && (isNaN(price) || price < 0)) { toast('Podaj poprawną cenę'); return false; }
     if (db.catalog[kind].some(x => x !== item && x.name.toLowerCase() === name.toLowerCase())) { toast('Taka pozycja już jest na liście'); return false; }
     if (isNew) db.catalog[kind].push({ id: uid(), name, price }); else Object.assign(item, { name, price });
-    save(); renderCatalog(); toast('Zapisano');
+    persist({ catalog: true }); renderCatalog(); toast('Zapisano');
   }, isNew ? 'Dodaj' : 'Zapisz');
   if (isNew) setTimeout(() => s.form.name.focus(), 250);
   s.el.querySelector('#delCat')?.addEventListener('click', async () => {
     if (!await ask(`Usunąć „${item.name}” z listy? Zapisane wizyty się nie zmienią.`)) return;
     db.catalog[kind] = db.catalog[kind].filter(x => x !== item);
-    save(); s.close(); renderCatalog(); toast('Usunięto z listy');
+    persist({ catalog: true }); s.close(); renderCatalog(); toast('Usunięto z listy');
   });
 }
 
@@ -829,16 +911,19 @@ function renderSettings() {
       <div class="title">Przywróć z pliku</div>
       <p class="help">Wczytanie kopii <b>zastępuje</b> wszystkie obecne dane w aplikacji (obecny stan zostanie najpierw zapisany jako kopia automatyczna).</p>
       <button class="btn secondary block" id="imp">Wczytaj plik kopii…</button>
-      <input type="file" id="file" accept=".json,application/json" hidden>
+      <input type="file" id="file" hidden>
+      <p class="help" style="margin-bottom:0">Przyjmuje kopie skompresowane (.json.gz) i starsze (.json).</p>
     </div>
 
     <div class="section-title"><span>Aplikacja</span></div>
     <div class="card">
-      <div class="comm-line"><span>Wersja</span><b>${APP_VERSION}</b></div>
-      <p class="help">Po wgraniu nowej wersji na GitHub odczekaj ok. 2–3 minuty, aż strona się odświeży, a potem stuknij przycisk poniżej. Dane klientów zostają bez zmian.</p>
+      <div class="comm-line"><span>Zainstalowana wersja</span><b>${APP_VERSION}</b></div>
+      ${meta.lastUpdateCheck ? `<div class="comm-line"><span class="sub">Ostatnio sprawdzono</span><span class="sub">${fmtDateTime(meta.lastUpdateCheck)}</span></div>` : ''}
+      <p class="help">Aplikacja nie aktualizuje się sama. Nowa wersja instaluje się dopiero po stuknięciu przycisku poniżej i po zapisaniu kopii danych. Dane klientów zostają bez zmian.</p>
       <button class="btn secondary block" id="upd">Sprawdź aktualizacje</button>
     </div>`;
   drawSnapshots();
+  if (hasData()) prepareBackupSoon();
   document.getElementById('upd').onclick = checkForUpdate;
   $main.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
     const box = document.getElementById(b.dataset.add);
@@ -861,9 +946,9 @@ function renderSettings() {
   document.getElementById('saveSett').onclick = () => {
     try { db.settings = { tiers: readTiers('tiers', 'Usługi'), prodTiers: readTiers('prodTiers', 'Sprzedaż') }; }
     catch (msg) { return toast(msg); }
-    save(); renderSettings(); toast('Zapisano ustawienia');
+    persist({ settings: true }); renderSettings(); toast('Zapisano ustawienia');
   };
-  document.getElementById('exp').onclick = exportData;
+  document.getElementById('exp').onclick = e => backupNow(e.currentTarget);
   document.getElementById('openCat').onclick = () => { state.settingsPage = 'catalog'; render(); window.scrollTo(0, 0); };
   document.querySelectorAll('[data-theme-opt]').forEach(b => b.onclick = () => {
     meta.theme = b.dataset.themeOpt; saveMeta(); applyTheme(); renderSettings();
@@ -878,29 +963,84 @@ function renderSettings() {
   };
   const file = document.getElementById('file');
   document.getElementById('imp').onclick = () => file.click();
-  file.onchange = async () => {
-    const f = file.files[0]; if (!f) return;
-    try {
-      const d = JSON.parse(await f.text());
-      if (!Array.isArray(d.clients) || !Array.isArray(d.visits)) throw new Error();
-      if (!await ask(`Wczytać kopię (${d.clients.length} klientów, ${d.visits.length} wizyt)? Obecne dane zostaną zastąpione.`, 'Wczytaj')) return;
-      await snapPut('przed wczytaniem pliku').catch(() => {});
-      db = normalize({ clients: d.clients, visits: d.visits, settings: d.settings, catalog: d.catalog }); save(); render(); toast('Przywrócono dane');
-    } catch { toast('To nie jest poprawny plik kopii'); }
-    file.value = '';
-  };
+  file.onchange = async () => { const f = file.files[0]; file.value = ''; if (f) await importBackupFile(f); };
 }
-async function exportData() {
-  const name = `salon-kopia-${todayISO()}.json`;
-  const blob = new Blob([JSON.stringify({ app: 'salon', version: 2, exportedAt: new Date().toISOString(), ...db }, null, 2)], { type: 'application/json' });
-  const fileObj = new File([blob], name, { type: 'application/json' });
-  const done = () => { meta.lastFile = new Date().toISOString(); saveMeta(); updateBanner(); if (state.tab === 'settings' || state.tab === 'home') render(); toast('Kopia zapisana'); };
-  if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
-    try { await navigator.share({ files: [fileObj], title: name }); return done(); } catch (e) { if (e.name === 'AbortError') return; }
+
+// ---------- Backup files (.json.gz) ----------
+// A backup is the whole data set as JSON, gzip-compressed (~15× smaller: 63 MB → ~2.4 MB for 160k visits).
+// Phones without CompressionStream (iOS < 16.4) fall back to plain .json. Import accepts both.
+const HAS_GZ = typeof CompressionStream === 'function' && typeof DecompressionStream === 'function';
+const gzip = text => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+const gunzip = buf => new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+const isGzip = buf => { const b = new Uint8Array(buf, 0, Math.min(2, buf.byteLength)); return b[0] === 0x1f && b[1] === 0x8b; };
+async function packData(data) { const json = JSON.stringify(data); return HAS_GZ ? { gz: true, payload: await gzip(json) } : { gz: false, payload: json }; }
+async function unpackData(rec) { return JSON.parse(rec.gz ? await gunzip(rec.payload) : rec.payload); }
+// The share sheet has to open inside the tap, so the (compressed) file is prepared beforehand and reused
+// until the data changes (dataRev).
+let prepared = null, preparing = null;
+function buildBackupFile() {
+  if (prepared && prepared.rev === dataRev) return Promise.resolve(prepared.file);
+  if (preparing && preparing.rev === dataRev) return preparing.p;
+  const rev = dataRev;
+  const p = (async () => {
+    const json = JSON.stringify({ app: 'salon', version: 3, exportedAt: new Date().toISOString(), ...db });
+    const name = `salon-kopia-${todayISO()}.json${HAS_GZ ? '.gz' : ''}`;
+    const file = new File([HAS_GZ ? await gzip(json) : json], name, { type: HAS_GZ ? 'application/gzip' : 'application/json' });
+    if (rev === dataRev) prepared = { rev, file };
+    return file;
+  })();
+  preparing = { rev, p };
+  return p;
+}
+// Prepared in the background only while the data is small (fast); with a large base building the file takes
+// ~1 s and would freeze the screen, so then it is built on the first tap ("Kopia gotowa – stuknij, aby zapisać").
+const BACKGROUND_BACKUP_MAX_VISITS = 20000;
+function prepareBackupSoon() { if (db.visits.length <= BACKGROUND_BACKUP_MAX_VISITS) setTimeout(() => buildBackupFile().catch(() => {}), 300); }
+// Typing in a search box waits for a short pause before searching (big data: one search per pause, not per letter).
+function debounce(fn, ms = 250) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+// Hand the file over (share sheet → iCloud/Dysk/Pliki, or a download). true = saved, false = cancelled.
+async function shareBackup(file) {
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: file.name }); return backupDone(); }
+    catch (e) { if (e.name === 'AbortError') return false; }
   }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  done();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  return backupDone();
+}
+function backupDone() {
+  meta.lastFile = new Date().toISOString(); saveMeta(); updateBanner();
+  if (state.tab === 'settings' || state.tab === 'home') render();
+  toast('Kopia zapisana'); return true;
+}
+// Backup button: share at once if the file is ready; otherwise prepare it and ask for one more tap.
+async function backupNow(btn) {
+  if (prepared && prepared.rev === dataRev) return shareBackup(prepared.file);
+  if (btn) { btn.disabled = true; btn.dataset.label ||= btn.textContent; btn.textContent = 'Przygotowuję kopię…'; }
+  try { await buildBackupFile(); } catch (e) { toast('Nie udało się przygotować kopii'); }
+  if (btn) { btn.disabled = false; btn.textContent = 'Kopia gotowa – stuknij, aby zapisać'; }
+  return false;
+}
+async function readBackupFile(f) {
+  const buf = await f.arrayBuffer();
+  const text = isGzip(buf) ? (HAS_GZ ? await gunzip(buf) : (() => { throw new Error('gz-unsupported'); })()) : new TextDecoder().decode(buf);
+  const d = JSON.parse(text);
+  if (!d || !Array.isArray(d.clients) || !Array.isArray(d.visits)) throw new Error('format');
+  return d;
+}
+// Replace all data with a backup (file or snapshot); the current state is kept as an automatic snapshot first.
+async function replaceAllData(d, reason) {
+  await snapPut(reason).catch(() => {});
+  db = normalize(d);
+  try { await writeAllData(db); } catch (e) { saveFailed(e); }
+  state.clientId = null; render(); toast('Przywrócono dane');
+}
+async function importBackupFile(f) {
+  let d;
+  try { d = await readBackupFile(f); }
+  catch (e) { return toast(e.message === 'gz-unsupported' ? 'Ten telefon nie obsługuje kopii .gz – zaktualizuj system' : 'To nie jest poprawny plik kopii'); }
+  if (!await ask(`Wczytać kopię (${d.clients.length} klientów, ${d.visits.length} wizyt)? Obecne dane zostaną zastąpione.`, 'Wczytaj')) return;
+  await replaceAllData(d, 'przed wczytaniem pliku');
 }
 
 // ---------- Automatic backups ----------
@@ -937,24 +1077,51 @@ function lastWeeklyDue(now = new Date()) {
 const hasData = () => db.clients.length > 0 || db.visits.length > 0;
 const fileBackupDue = () => meta.fileReminder.enabled && hasData() && (!meta.lastFile || new Date(meta.lastFile) < lastWeeklyDue());
 
+// Snapshots: 'salon-backups' v2 – store 'meta' (date, reason, counts – what the list shows) and store 'data'
+// (the compressed data set, read only when restoring). v1 kept full uncompressed copies in 'snapshots';
+// those are moved over on upgrade.
+let backupDbP = null;
 function idb() {
-  return new Promise((res, rej) => {
-    const r = indexedDB.open('salon-backups', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('snapshots', { keyPath: 'id' });
+  return backupDbP ||= new Promise((res, rej) => {
+    const r = indexedDB.open('salon-backups', 2);
+    r.onupgradeneeded = e => {
+      const d = r.result, t = r.transaction;
+      if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('data')) d.createObjectStore('data', { keyPath: 'id' });
+      if (e.oldVersion >= 1 && d.objectStoreNames.contains('snapshots')) {
+        const old = t.objectStore('snapshots'), meta = t.objectStore('meta'), data = t.objectStore('data');
+        old.openCursor().onsuccess = ev => {
+          const c = ev.target.result;
+          if (!c) { d.deleteObjectStore('snapshots'); return; }
+          const s = c.value;
+          meta.put({ id: s.id, reason: s.reason, clients: s.clients, visits: s.visits });
+          data.put({ id: s.id, gz: false, payload: JSON.stringify(s.data) });
+          c.continue();
+        };
+      }
+    };
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   });
 }
+function backupTx(mode, fn) {
+  return idb().then(d => new Promise((res, rej) => { const t = d.transaction(['meta', 'data'], mode); const out = fn(t.objectStore('meta'), t.objectStore('data')); t.oncomplete = () => res(out); t.onerror = () => rej(t.error); }));
+}
 async function snapList() {
   const d = await idb();
-  return new Promise((res, rej) => { const q = d.transaction('snapshots').objectStore('snapshots').getAll(); q.onsuccess = () => res(q.result.sort((a, b) => b.id.localeCompare(a.id))); q.onerror = () => rej(q.error); });
+  return new Promise((res, rej) => { const q = d.transaction('meta').objectStore('meta').getAll(); q.onsuccess = () => res(q.result.sort((a, b) => b.id.localeCompare(a.id))); q.onerror = () => rej(q.error); });
+}
+async function snapData(id) {
+  const d = await idb();
+  const rec = await new Promise((res, rej) => { const q = d.transaction('data').objectStore('data').get(id); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  if (!rec) throw new Error('missing');
+  return unpackData(rec);
 }
 async function snapPut(reason) {
   if (!hasData()) return;
-  const d = await idb();
-  const snap = { id: new Date().toISOString(), reason, clients: db.clients.length, visits: db.visits.length, data: JSON.parse(JSON.stringify(db)) };
-  await new Promise((res, rej) => { const tx = d.transaction('snapshots', 'readwrite'); tx.objectStore('snapshots').put(snap); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+  const id = new Date().toISOString(), packed = await packData(db);
+  await backupTx('readwrite', (m, d) => { m.put({ id, reason, clients: db.clients.length, visits: db.visits.length, size: packed.payload.byteLength || packed.payload.length }); d.put({ id, ...packed }); });
   const old = (await snapList()).slice(KEEP_SNAPSHOTS);
-  if (old.length) await new Promise(res => { const tx = d.transaction('snapshots', 'readwrite'); old.forEach(s => tx.objectStore('snapshots').delete(s.id)); tx.oncomplete = res; tx.onerror = res; });
+  if (old.length) await backupTx('readwrite', (m, d) => old.forEach(s => { m.delete(s.id); d.delete(s.id); })).catch(() => {});
 }
 async function drawSnapshots() {
   const el = document.getElementById('snaps'); if (!el) return;
@@ -967,8 +1134,8 @@ async function drawSnapshots() {
   el.querySelectorAll('[data-snap]').forEach(b => b.onclick = async () => {
     const s = list.find(x => x.id === b.dataset.snap);
     if (!await ask(`Przywrócić stan z ${fmtDateTime(s.id)} (${s.clients} klientów, ${s.visits} wizyt)? Obecne dane zostaną zastąpione – ich kopia zostanie zapisana.`, 'Przywróć')) return;
-    await snapPut('przed przywróceniem').catch(() => {});
-    db = normalize(s.data); save(); render(); toast('Przywrócono dane');
+    let data; try { data = await snapData(s.id); } catch { return toast('Nie udało się odczytać tej kopii'); }
+    await replaceAllData(data, 'przed przywróceniem');
   });
 }
 function updateBanner() {
@@ -977,7 +1144,8 @@ function updateBanner() {
   el.hidden = false;
   el.innerHTML = `<div class="grow"><b>Czas na kopię zapasową</b><div class="sub" style="white-space:normal">Ostatnia kopia do pliku: ${meta.lastFile ? fmtDateTime(meta.lastFile) : 'jeszcze nie zrobiona'}</div></div>
     <button class="btn" id="bSave" style="padding:9px 12px">Zapisz kopię</button><button class="icon-btn" id="bLater" aria-label="Później" style="color:var(--muted)">✕</button>`;
-  document.getElementById('bSave').onclick = exportData;
+  document.getElementById('bSave').onclick = e => backupNow(e.currentTarget);
+  prepareBackupSoon();
   document.getElementById('bLater').onclick = () => { state.bannerLater = true; updateBanner(); };
 }
 let backupTimer;
@@ -1016,33 +1184,101 @@ function ask(message, okLabel = 'Usuń') {
   });
 }
 
-// ---------- Updates ----------
-// "Sprawdź aktualizacje": ask the service worker to re-check sw.js, drop cached app files (only the app's
-// code – client data lives in localStorage/IndexedDB and is untouched), then reload with a cache-busting
-// address so neither the phone nor GitHub's CDN can serve an old copy.
-async function checkForUpdate() {
-  if (!navigator.onLine) return toast('Brak internetu – połącz się i spróbuj ponownie');
-  const btn = document.getElementById('upd'); if (btn) { btn.disabled = true; btn.textContent = 'Sprawdzam…'; }
-  try {
-    const reg = await navigator.serviceWorker?.getRegistration();
-    if (reg) await reg.update().catch(() => {});
-    if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
-  } catch {}
-  meta.updateCheckedFrom = APP_VERSION; saveMeta();
-  location.replace(location.pathname + '?u=' + Date.now());
+// ---------- Updates (only on request) ----------
+// The service worker (sw.js, never changed between versions) always starts the installed copy of the app.
+// "Sprawdź aktualizacje" asks it to read version.json from the server; a newer version is installed only after
+// the user has saved a backup. The worker downloads the new files into a separate cache and switches over
+// only when all of them arrived – an interrupted download leaves the current version working.
+function swAsk(msg, timeoutMs = 120000) {
+  return new Promise((res, rej) => {
+    const c = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (!c) return rej(new Error('no-sw'));
+    const ch = new MessageChannel(), t = setTimeout(() => rej(new Error('timeout')), timeoutMs);
+    ch.port1.onmessage = e => { clearTimeout(t); e.data && e.data.ok ? res(e.data.v) : rej(new Error(e.data && e.data.error)); };
+    c.postMessage(msg, [ch.port2]);
+  });
 }
-function afterUpdateCheck() {
+const verNum = v => parseInt(String(v || '').replace(/\D/g, ''), 10) || 0;
+async function checkForUpdate() {
+  const btn = document.getElementById('upd');
+  const reset = () => { if (btn) { btn.disabled = false; btn.textContent = 'Sprawdź aktualizacje'; } };
+  if (!navigator.onLine) return toast('Brak internetu – połącz się i spróbuj ponownie');
+  if (btn) { btn.disabled = true; btn.textContent = 'Sprawdzam…'; }
+  let info;
+  try { info = await swAsk('check', 30000); }
+  catch (e) { reset(); return toast(e.message === 'no-sw' ? 'Spróbuj ponownie za chwilę (aplikacja jeszcze się uruchamia)' : 'Nie udało się sprawdzić – sprawdź internet'); }
+  meta.lastUpdateCheck = new Date().toISOString(); saveMeta();
+  if (verNum(info.version) <= verNum(APP_VERSION)) { renderSettings(); return toast(`Masz najnowszą wersję (${APP_VERSION})`); }
+  reset();
+  updateDialog(info);
+}
+function updateDialog(info) {
+  const notes = Array.isArray(info.notes) ? info.notes.map(String) : [];
+  const needBackup = hasData();
+  const back = document.createElement('div'); back.className = 'ask-back';
+  back.innerHTML = `<div class="ask" role="dialog" aria-modal="true">
+    <p><b>Dostępna wersja ${esc(info.version)}</b><br><span class="sub">zainstalowana: ${esc(APP_VERSION)}</span></p>
+    ${notes.length ? `<ul class="help" style="text-align:left;margin:0 0 12px;padding-left:18px">${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+    ${needBackup ? '<p class="help" style="text-align:left">Przed instalacją zapisz kopię danych (np. w iCloud / na Dysku). Bez zapisanej kopii aktualizacja się nie zainstaluje.</p>' : ''}
+    <div style="display:grid;gap:10px"><button type="button" class="btn" data-go ${needBackup ? 'disabled' : ''}>${needBackup ? 'Przygotowuję kopię…' : 'Zainstaluj'}</button>
+    <button type="button" class="btn ghost" data-x>Później</button></div></div>`;
+  document.body.appendChild(back);
+  const go = back.querySelector('[data-go]');
+  back.querySelector('[data-x]').onclick = () => back.remove();
+  const install = async () => {
+    go.disabled = true; go.textContent = 'Instaluję…'; back.querySelector('[data-x]').disabled = true;
+    try { await swAsk('install'); }
+    catch { go.disabled = false; go.textContent = 'Spróbuj ponownie'; back.querySelector('[data-x]').disabled = false; return toast('Instalacja nie powiodła się – działa dotychczasowa wersja'); }
+    meta.updatedFrom = APP_VERSION; saveMeta();
+    location.replace(location.pathname + '?u=' + Date.now());
+  };
+  if (!needBackup) { go.onclick = install; return; }
+  buildBackupFile().then(file => {
+    go.disabled = false; go.textContent = 'Zapisz kopię i zainstaluj';
+    go.onclick = async () => {
+      const saved = await shareBackup(file);
+      if (!saved) return toast('Aktualizacja wstrzymana – kopia nie została zapisana');
+      install();
+    };
+  }, () => { go.textContent = 'Nie udało się przygotować kopii'; });
+}
+function afterUpdate() {
   if (location.search.includes('u=')) history.replaceState(null, '', location.pathname);
-  if (meta.updateCheckedFrom) {
-    toast(meta.updateCheckedFrom === APP_VERSION ? `Masz najnowszą wersję (${APP_VERSION})` : `Zaktualizowano do wersji ${APP_VERSION}`);
-    delete meta.updateCheckedFrom; saveMeta();
+  if (meta.updatedFrom) {
+    toast(meta.updatedFrom === APP_VERSION ? 'Aktualizacja nie została zastosowana – spróbuj ponownie' : `Zaktualizowano do wersji ${APP_VERSION}`);
+    delete meta.updatedFrom; saveMeta();
   }
+  delete meta.updateCheckedFrom; // leftover from v19/v20
+}
+
+// ---------- Start ----------
+// Loads the data from IndexedDB. First start of v21: copies the data from localStorage (up to v20) into
+// IndexedDB – after an automatic snapshot – and leaves the old copy untouched as a fallback.
+async function boot() {
+  $main.innerHTML = '<div class="empty">Wczytywanie…</div>';
+  try {
+    const { months, kv } = await readAllData();
+    if (kv.schema) {
+      const visits = []; for (const m of months) for (const v of m.visits) visits.push(v);
+      db = { clients: kv.clients || [], visits, settings: kv.settings || { tiers: [], prodTiers: [] }, catalog: kv.catalog || buildCatalog({ visits }) };
+    } else {
+      let legacy = null; try { legacy = JSON.parse(localStorage.getItem(LEGACY_KEY)); } catch {}
+      db = normalize(legacy && Array.isArray(legacy.clients) ? legacy : { clients: [], visits: [] });
+      if (hasData()) await snapPut('przed przeniesieniem danych').catch(() => {});
+      await writeAllData(db);
+    }
+  } catch (e) {
+    // IndexedDB unavailable: show the old data (if any) so it can at least be saved to a backup file.
+    try { const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY)); if (legacy) db = normalize(legacy); } catch {}
+    saveFailed(e);
+  }
+  render();
+  afterUpdate();
+  checkBackups();
 }
 
 applyTheme();
-render();
-afterUpdateCheck();
-checkBackups();
+boot();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>

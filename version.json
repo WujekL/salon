@@ -1,0 +1,9 @@
+{
+  "version": "v21",
+  "notes": [
+    "Dane zapisywane w IndexedDB – bez limitu 5 MB, szybszy zapis",
+    "Kopie zapasowe skompresowane (.json.gz), wczytywanie .json i .json.gz",
+    "Aktualizacje tylko po „Sprawdź aktualizacje” i po zapisaniu kopii",
+    "Szybsza lista klientów, Historia i Podsumowanie przy dużej ilości danych"
+  ]
+}
