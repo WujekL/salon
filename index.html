@@ -77,7 +77,8 @@
   .visit { width: 100%; text-align: left; display: block; }
   .visit-head { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 6px; gap: 8px; }
   .svc { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; }
-  .svc .desc { color: var(--muted); font-size: 14px; }
+  .svc .desc { color: var(--muted); font-size: 14px; white-space: pre-wrap; }
+  textarea.autogrow { min-height: 44px; resize: none; overflow: hidden; line-height: 1.35; }
   .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; margin-left: 6px; vertical-align: 1px;
     background: var(--prod-soft); color: var(--prod); }
   .price { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -211,7 +212,7 @@
 // settings = { tiers: [{ from, rate }] for service turnover, prodTiers: [{ from, rate }] for product sales turnover }
 // Commission = whole monthly turnover × rate of the highest tier reached (separately for services and sales).
 const KEY = 'salon.v1';
-const APP_VERSION = 'v19'; // keep in step with VERSION in sw.js
+const APP_VERSION = 'v20'; // keep in step with VERSION in sw.js
 // Wording that depends on the phone: iPhone → iCloud Drive, Android → Dysk Google.
 const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const CLOUD = IS_IOS ? 'iCloud Drive' : 'Dysk Google';
@@ -521,7 +522,7 @@ function itemRow(s = {}) {
       <select data-f="pick"${cat.length ? '' : ' hidden'}>${opts}</select>
       <input data-f="name" autocomplete="off" placeholder="${p ? 'wpisz nazwę produktu' : 'wpisz rodzaj usługi'}" value="${known ? '' : esc(s.name)}"${showText ? '' : ' hidden'} style="${cat.length ? 'margin-top:6px' : ''}"></div>
     <div><label>Cena (zł) *</label><input data-f="price" inputmode="decimal" placeholder="0,00" value="${numStr(s.price)}"></div></div>
-    <label>Opis (opcjonalnie)</label><input data-f="desc" autocomplete="off" placeholder="${p ? 'np. 2 szt., 250 ml' : 'np. farba 7.1, oxy 6%'}" value="${esc(s.desc)}"></div>`;
+    <label>Opis (opcjonalnie)</label><textarea data-f="desc" class="autogrow" rows="1" autocomplete="off" placeholder="${p ? 'np. 2 szt., 250 ml' : 'np. farba 7.1, oxy 6%'}">${esc(s.desc)}</textarea></div>`;
 }
 // c = null → sale / service for someone without a client card
 function visitForm(c, v) {
@@ -534,7 +535,7 @@ function visitForm(c, v) {
       <button type="button" class="btn ghost" data-shift="1" aria-label="Dzień później">›</button></div>
     <div class="date-quick"><span id="dateWords"></span><button type="button" data-day="0">Dziś</button><button type="button" data-day="-1">Wczoraj</button></div>
     <label class="radio home-toggle"><input type="checkbox" name="home" ${v?.home ? 'checked' : ''}>
-      <span>🏠 Usługa w domu<small>Usługi z tej wizyty nie liczą się do utargu salonu ani prowizji – mają osobny obrót.</small></span></label>
+      <span>🏠 Usługa w domu</span></label>
     <div id="svcs">${(v?.services || [{ kind: c ? 'service' : 'product' }]).map(itemRow).join('')}</div>
     <div class="add-row"><button type="button" class="btn secondary" id="more">+ Usługa</button><button type="button" class="btn prod" id="moreP">+ Sprzedaż</button></div>
     <div class="total"><span>Razem</span><span id="tot">0</span></div>
@@ -576,8 +577,11 @@ function visitForm(c, v) {
     tot.textContent = money(t);
     box.querySelectorAll('.rm').forEach(b => b.style.display = box.children.length > 1 ? '' : 'none');
   };
+  // Description fields grow with their text (Enter = new line; saving only via the Dodaj/Zapisz button).
+  const grow = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
   const add = kind => { box.insertAdjacentHTML('beforeend', itemRow({ kind })); recalc(); box.lastElementChild.querySelector('select:not([hidden]), input').focus(); };
-  box.addEventListener('input', recalc);
+  box.addEventListener('input', e => { recalc(); if (e.target.classList.contains('autogrow')) grow(e.target); });
+  requestAnimationFrame(() => box.querySelectorAll('textarea.autogrow').forEach(grow));
   // Picking from the list fills in its default price; "Inna" reveals the text field.
   box.addEventListener('change', e => {
     if (e.target.dataset.f !== 'pick') return;
