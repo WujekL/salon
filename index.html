@@ -2,6 +2,9 @@
 <html lang="pl">
 <head>
 <meta charset="utf-8">
+<!-- Privacy lock: the page may load only its own files and may not open ANY network connection
+     (connect-src 'none' blocks fetch/XHR/WebSocket/beacons; images only from itself, data: or blob:). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -204,18 +207,33 @@
 // Commission = whole monthly turnover × rate of the highest tier reached (separately for services and sales).
 const KEY = 'salon.v1';
 let db = load();
+// Every load, file import and snapshot restore goes through here: rebuilds the data from known fields only,
+// forcing ids to [a-z0-9_-], dates to YYYY-MM-DD, prices to numbers and texts to strings – so a tampered
+// backup file cannot smuggle markup or code into the page.
+function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 function normalize(d) {
-  const s = d.settings || {};
-  d.settings = { tiers: Array.isArray(s.tiers) ? s.tiers : [], prodTiers: Array.isArray(s.prodTiers) ? s.prodTiers : [] };
-  d.visits.forEach(v => v.services.forEach(s => { if (s.kind !== 'product') s.kind = 'service'; }));
-  if (!d.catalog || !Array.isArray(d.catalog.service)) d.catalog = buildCatalog(d);
-  if (!Array.isArray(d.catalog.product)) d.catalog.product = [];
-  return d;
+  const arr = x => Array.isArray(x) ? x.filter(o => o && typeof o === 'object') : [];
+  const str = x => x == null ? '' : String(x);
+  const num = x => { const n = Number(x); return isFinite(n) ? n : 0; };
+  const sid = x => typeof x === 'string' && /^[a-z0-9_-]{1,40}$/i.test(x) ? x : newId();
+  const tiers = x => arr(x).map(t => ({ from: num(t.from), rate: num(t.rate) }));
+  const s = d.settings && typeof d.settings === 'object' ? d.settings : {};
+  const out = {
+    clients: arr(d.clients).map(c => ({ id: sid(c.id), firstName: str(c.firstName), lastName: str(c.lastName), phone: str(c.phone), note: str(c.note), createdAt: str(c.createdAt) })),
+    visits: arr(d.visits).filter(v => /^\d{4}-\d{2}-\d{2}$/.test(v.date)).map(v => ({
+      id: sid(v.id), clientId: v.clientId == null ? null : sid(v.clientId), date: v.date,
+      services: arr(v.services).map(x => ({ kind: x.kind === 'product' ? 'product' : 'service', name: str(x.name), desc: str(x.desc), price: num(x.price) })),
+    })),
+    settings: { tiers: tiers(s.tiers), prodTiers: tiers(s.prodTiers) },
+  };
+  const cat = d.catalog && typeof d.catalog === 'object' && Array.isArray(d.catalog.service) ? d.catalog : null;
+  const catItems = x => arr(x).map(o => ({ id: sid(o.id), name: str(o.name), price: o.price == null || o.price === '' ? null : num(o.price) }));
+  out.catalog = cat ? { service: catItems(cat.service), product: catItems(cat.product) } : buildCatalog(out);
+  return out;
 }
 // catalog = { service: [{ id, name, price|null }], product: [...] } – the user's own list to pick from in the visit form.
 // First run: built from names already used in visits (with the latest price), or a short starter list of services.
 function buildCatalog(d) {
-  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const last = { service: {}, product: {} };
   [...d.visits].sort((a, b) => a.date.localeCompare(b.date)).forEach(v => v.services.forEach(s => { last[s.kind][s.name] = s.price; }));
   const mk = o => Object.entries(o).map(([name, price]) => ({ id: newId(), name, price }));
