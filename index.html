@@ -12,17 +12,24 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <title>Karty klientów</title>
+<script>
+  // Apply the chosen theme before the page paints (no light/dark flash). 'auto' = follow the iPhone setting.
+  try { const t = (JSON.parse(localStorage.getItem('salon.meta')) || {}).theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
 <style>
   :root {
     --bg: #faf7f4; --card: #ffffff; --text: #2a2320; --muted: #8a7d76; --line: #ece5df;
     --accent: #b0566b; --accent-soft: #f6e7eb; --danger: #c0392b; --ok: #2e7d5b; --ok-soft: #e3f2ea;
     --prod: #3d6fa8; --prod-soft: #e5eef8;
     --radius: 14px; --tab-h: 58px;
+    color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #161312; --card: #221d1b; --text: #f1ebe7; --muted: #a2958e; --line: #352e2b;
-      --accent: #e08aa0; --accent-soft: #3a252b; --ok: #6fcf9f; --ok-soft: #1f3329; --prod: #8db5e8; --prod-soft: #1f2a38; }
+    :root:not([data-theme="light"]) { --bg: #161312; --card: #221d1b; --text: #f1ebe7; --muted: #a2958e; --line: #352e2b;
+      --accent: #e08aa0; --accent-soft: #3a252b; --ok: #6fcf9f; --ok-soft: #1f3329; --prod: #8db5e8; --prod-soft: #1f2a38; color-scheme: dark; }
   }
+  :root[data-theme="dark"] { --bg: #161312; --card: #221d1b; --text: #f1ebe7; --muted: #a2958e; --line: #352e2b;
+    --accent: #e08aa0; --accent-soft: #3a252b; --ok: #6fcf9f; --ok-soft: #1f3329; --prod: #8db5e8; --prod-soft: #1f2a38; color-scheme: dark; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; background: var(--bg); color: var(--text);
     font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -99,6 +106,7 @@
   .seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
   .seg button { padding: 9px; border-radius: 9px; font-weight: 600; color: var(--muted); }
   .seg button.on { background: var(--accent); color: #fff; }
+  .seg.seg3 { grid-template-columns: 1fr 1fr 1fr; }
   .card.row { border-bottom: 1px solid var(--line); }
   .tiles { display: flex; flex-direction: column; gap: 14px; }
   .tile { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 20px 18px; min-height: 92px;
@@ -732,6 +740,11 @@ function renderSettings() {
   const st = db.settings;
   $top.innerHTML = `<h1>Ustawienia</h1>`;
   $main.innerHTML = `
+    <div class="section-title"><span>Wygląd</span></div>
+    <div class="seg seg3" id="theme" style="margin-bottom:6px">${[['auto', 'Automatyczny'], ['light', 'Jasny'], ['dark', 'Ciemny']]
+      .map(([k, l]) => `<button type="button" data-theme-opt="${k}" class="${(meta.theme || 'auto') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <p class="help" style="margin:0 4px 6px">Automatyczny – jak ustawienie iPhone'a (Ustawienia → Ekran i jasność).</p>
+
     <div class="section-title"><span>Usługi i produkty</span></div>
     <button class="card row" id="openCat" style="margin-bottom:12px">
       <div class="grow"><div class="title">Lista usług i produktów</div>
@@ -799,6 +812,9 @@ function renderSettings() {
   };
   document.getElementById('exp').onclick = exportData;
   document.getElementById('openCat').onclick = () => { state.settingsPage = 'catalog'; render(); window.scrollTo(0, 0); };
+  document.querySelectorAll('[data-theme-opt]').forEach(b => b.onclick = () => {
+    meta.theme = b.dataset.themeOpt; saveMeta(); applyTheme(); renderSettings();
+  });
   document.getElementById('remOn').onchange = e => {
     meta.fileReminder.enabled = e.target.checked; saveMeta(); updateBanner(); renderSettings();
     toast(e.target.checked ? 'Przypomnienie włączone' : 'Przypomnienie wyłączone');
@@ -846,6 +862,14 @@ const DAYS = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwartek', 'pi�
 const DAYS_ACC = ['niedzielę', 'poniedziałek', 'wtorek', 'środę', 'czwartek', 'piątek', 'sobotę'];
 const meta = (() => { try { return JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch { return {}; } })();
 meta.fileReminder = Object.assign({ enabled: true, day: 6 }, meta.fileReminder);
+// Theme: meta.theme = 'auto' | 'light' | 'dark' (device-only). Also recolours the browser/status bar.
+function applyTheme() {
+  const t = meta.theme;
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', bg);
+}
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 function saveMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch {} }
 const fmtDateTime = iso => new Date(iso).toLocaleString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 // Most recent daily BACKUP_HOUR that has already passed.
@@ -939,6 +963,7 @@ function ask(message, okLabel = 'Usuń') {
   });
 }
 
+applyTheme();
 render();
 checkBackups();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

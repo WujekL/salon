@@ -1,6 +1,6 @@
 // Offline cache: the app works without internet once installed.
 // Bump VERSION when files change so phones pick up the new version.
-const VERSION = 'salon-v12';
+const VERSION = 'salon-v13';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
