@@ -206,6 +206,10 @@
 // settings = { tiers: [{ from, rate }] for service turnover, prodTiers: [{ from, rate }] for product sales turnover }
 // Commission = whole monthly turnover × rate of the highest tier reached (separately for services and sales).
 const KEY = 'salon.v1';
+// Wording that depends on the phone: iPhone → iCloud Drive, Android → Dysk Google.
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const CLOUD = IS_IOS ? 'iCloud Drive' : 'Dysk Google';
+const THEME_HINT = IS_IOS ? "iPhone'a (Ustawienia → Ekran i jasność)" : 'telefonu (Ustawienia → Wyświetlacz → Tryb ciemny)';
 let db = load();
 // Every load, file import and snapshot restore goes through here: rebuilds the data from known fields only,
 // forcing ids to [a-z0-9_-], dates to YYYY-MM-DD, prices to numbers and texts to strings – so a tampered
@@ -761,7 +765,7 @@ function renderSettings() {
     <div class="section-title"><span>Wygląd</span></div>
     <div class="seg seg3" id="theme" style="margin-bottom:6px">${[['auto', 'Automatyczny'], ['light', 'Jasny'], ['dark', 'Ciemny']]
       .map(([k, l]) => `<button type="button" data-theme-opt="${k}" class="${(meta.theme || 'auto') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <p class="help" style="margin:0 4px 6px">Automatyczny – jak ustawienie iPhone'a (Ustawienia → Ekran i jasność).</p>
+    <p class="help" style="margin:0 4px 6px">Automatyczny – jak ustawienie ${THEME_HINT}.</p>
 
     <div class="section-title"><span>Usługi i produkty</span></div>
     <button class="card row" id="openCat" style="margin-bottom:12px">
@@ -784,10 +788,10 @@ function renderSettings() {
 
     <div class="section-title"><span>Kopia danych</span></div>
     <div class="card">
-      <div class="title">Kopia do pliku (iCloud Drive / Pliki)</div>
+      <div class="title">Kopia do pliku (${CLOUD} / Pliki)</div>
       <p class="help">Klienci: <b>${db.clients.length}</b>, wizyty: <b>${db.visits.length}</b>. Dane są tylko na tym telefonie – tylko kopia w pliku chroni przed utratą lub wymianą telefonu.</p>
       <label class="radio" style="border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><input type="checkbox" id="remOn" ${meta.fileReminder.enabled ? 'checked' : ''}>
-        <span>Przypominaj co tydzień o kopii do iCloud<small>W wybrany dzień o ${BACKUP_HOUR}:00 (albo przy najbliższym otwarciu po tej porze) pojawi się baner – stuknij „Zapisz kopię” i wybierz iCloud Drive. Wyłącz, jeśli nie używasz iCloud.</small></span></label>
+        <span>Przypominaj co tydzień o kopii do ${CLOUD.split(' ')[0] === 'iCloud' ? 'iCloud' : 'chmury'}<small>W wybrany dzień o ${BACKUP_HOUR}:00 (albo przy najbliższym otwarciu po tej porze) pojawi się baner – stuknij „Zapisz kopię” i wybierz ${CLOUD}. Wyłącz, jeśli nie używasz ${IS_IOS ? 'iCloud' : 'chmury'}.</small></span></label>
       <div id="remDayBox" ${meta.fileReminder.enabled ? '' : 'hidden'}><label>Dzień przypomnienia</label>
         <select id="remDay">${DAYS.map((d, i) => `<option value="${i}"${i === meta.fileReminder.day ? ' selected' : ''}>${d}</option>`).join('')}</select></div>
       <p class="help">Ostatnia kopia do pliku: <b>${meta.lastFile ? fmtDateTime(meta.lastFile) : 'jeszcze nie zrobiona'}</b>${meta.fileReminder.enabled ? (fileBackupDue() ? '<br><b>Kopia jest zaległa – zrób ją teraz.</b>' : `<br>Następne przypomnienie: <b>${DAYS_ACC[meta.fileReminder.day]}, ${BACKUP_HOUR}:00</b>`) : ''}</p>
