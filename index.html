@@ -106,6 +106,11 @@
   .ask p { margin: 0 0 18px; font-size: 16px; text-align: center; }
   .ask-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .btn.del { background: var(--danger); color: #fff; }
+  .tag.home { background: var(--ok-soft); color: var(--ok); }
+  .stat.home-c { border-left: 4px solid var(--ok); }
+  .home-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+  .bar.home { background: var(--ok-soft); } .bar.home > i { background: var(--ok); }
+  .home-toggle { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-top: 12px; }
   .seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
   .seg button { padding: 9px; border-radius: 9px; font-weight: 600; color: var(--muted); }
   .seg button.on { background: var(--accent); color: #fff; }
@@ -225,7 +230,7 @@ function normalize(d) {
   const out = {
     clients: arr(d.clients).map(c => ({ id: sid(c.id), firstName: str(c.firstName), lastName: str(c.lastName), phone: str(c.phone), note: str(c.note), createdAt: str(c.createdAt) })),
     visits: arr(d.visits).filter(v => /^\d{4}-\d{2}-\d{2}$/.test(v.date)).map(v => ({
-      id: sid(v.id), clientId: v.clientId == null ? null : sid(v.clientId), date: v.date,
+      id: sid(v.id), clientId: v.clientId == null ? null : sid(v.clientId), date: v.date, home: v.home === true,
       services: arr(v.services).map(x => ({ kind: x.kind === 'product' ? 'product' : 'service', name: str(x.name), desc: str(x.desc), price: num(x.price) })),
     })),
     settings: { tiers: tiers(s.tiers), prodTiers: tiers(s.prodTiers) },
@@ -267,7 +272,16 @@ const fullName = c => `${c.firstName} ${c.lastName}`.trim();
 const visitTotal = v => v.services.reduce((a, s) => a + (s.price || 0), 0);
 const visitsOf = id => db.visits.filter(v => v.clientId === id).sort((a, b) => b.date.localeCompare(a.date));
 const initials = c => esc((c.firstName[0] || '') + (c.lastName[0] || '')).toUpperCase();
-const itemHtml = s => `<div class="svc"><div><div>${esc(s.name)}${s.kind === 'product' ? '<span class="tag">sprzedaż</span>' : ''}</div>${s.desc ? `<div class="desc">${esc(s.desc)}</div>` : ''}</div><div class="price">${money(s.price)}</div></div>`;
+// "Usługa w domu" (v.home): services of such a visit are outside the salon – separate turnover, no tiers,
+// turnover = commission (100%). Products sold during it still count as normal product sales.
+const homeTag = v => v.home ? '<span class="tag home">🏠 w domu</span>' : '';
+function splitItems(visits) {
+  const salonSvc = [], homeSvc = [], prod = [];
+  visits.forEach(v => v.services.forEach(s => (s.kind === 'product' ? prod : v.home ? homeSvc : salonSvc).push(s)));
+  const sum = a => a.reduce((t, s) => t + s.price, 0);
+  return { salonSvc, homeSvc, prod, salonT: sum(salonSvc), homeT: sum(homeSvc), prodT: sum(prod) };
+}
+const itemHtml = s =>`<div class="svc"><div><div>${esc(s.name)}${s.kind === 'product' ? '<span class="tag">sprzedaż</span>' : ''}</div>${s.desc ? `<div class="desc">${esc(s.desc)}</div>` : ''}</div><div class="price">${money(s.price)}</div></div>`;
 
 // ---------- Date ranges ----------
 const RANGES = [['month', 'Ten miesiąc'], ['prev', 'Poprzedni miesiąc'], ['7', 'Ostatnie 7 dni'], ['30', 'Ostatnie 30 dni'],
@@ -337,23 +351,23 @@ function render() {
 // ---------- Home screen (tiles) ----------
 const plural = (n, one, few, many) => n === 1 ? one : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? few : many;
 function renderHome() {
-  const icon = k => document.querySelector(`nav.tabs [data-tab="${k}"] svg`).outerHTML;
-  const tiles = [['clients', 'Klienci'], ['history', 'Historia'], ['summary', 'Podsumowanie'], ['settings', 'Ustawienia']];
+  const SALE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/></svg>';
+  const icon = k => k === 'sale' ? SALE_ICON : document.querySelector(`nav.tabs [data-tab="${k}"] svg`).outerHTML;
+  // "Sprzedaż" = sale without a client card; this tile is the only place to start one.
+  const tiles = [['clients', 'Klienci'], ['history', 'Historia'], ['summary', 'Podsumowanie'], ['sale', 'Sprzedaż'], ['settings', 'Ustawienia']];
   $main.innerHTML = `
     <div class="home-head"><h1>Salon</h1>
       <div class="sub">${new Date().toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, ch => ch.toUpperCase())}</div></div>
     <div class="tiles" style="margin-top:20px">${tiles.map(([k, t]) => `
       <button class="tile" data-go="${k}"><span class="ic">${icon(k)}</span><span class="t">${t}</span><span class="chev">›</span></button>`).join('')}</div>`;
-  $main.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+  $main.querySelectorAll('[data-go]').forEach(b => b.onclick = () => b.dataset.go === 'sale' ? visitForm(null) : go(b.dataset.go));
 }
 
 // ---------- Clients list ----------
 function renderClients() {
   $top.innerHTML = `<h1>Klienci</h1><button class="icon-btn" id="add">+ Nowy</button>`;
   document.getElementById('add').onclick = () => clientForm();
-  $main.innerHTML = `<input class="search" id="q" type="search" placeholder="Szukaj (imię, nazwisko, telefon)" value="${esc(state.query)}">
-    <button class="btn prod block" id="anon" style="margin-bottom:12px">+ Sprzedaż bez klienta</button><div id="lst"></div>`;
-  document.getElementById('anon').onclick = () => visitForm(null);
+  $main.innerHTML = `<input class="search" id="q" type="search" placeholder="Szukaj (imię, nazwisko, telefon)" value="${esc(state.query)}"><div id="lst"></div>`;
   const q = document.getElementById('q');
   q.oninput = () => { state.query = q.value; drawList(); };
   drawList();
@@ -431,6 +445,7 @@ function phoneMenu(c) {
 function visitSearchText(v) {
   const [y, m, d] = v.date.split('-');
   return [v.date, fmtDate(v.date), `${+d}.${+m}.${y}`, `${d}.${m}.${y}`, fmtMonth(v.date.slice(0, 7)),
+    v.home ? 'w domu dom' : 'salon',
     ...v.services.map(s => `${s.name} ${s.desc} ${s.kind === 'product' ? 'sprzedaż produkt' : 'usługa'}`)].join(' ').toLowerCase();
 }
 function drawClientVisits(c, visits) {
@@ -440,7 +455,7 @@ function drawClientVisits(c, visits) {
   el.innerHTML = (words.length ? `<div class="sub" style="margin:-2px 4px 8px">Znaleziono: ${list.length} ${plural(list.length, 'wizyta', 'wizyty', 'wizyt')} · ${money(list.reduce((a, v) => a + visitTotal(v), 0))}</div>` : '') +
     (list.length ? list.map(v => `
       <button class="card visit" data-id="${v.id}">
-        <div class="visit-head"><span>${fmtDate(v.date)}</span><span class="price">${money(visitTotal(v))}</span></div>
+        <div class="visit-head"><span>${fmtDate(v.date)}${homeTag(v)}</span><span class="price">${money(visitTotal(v))}</span></div>
         ${v.services.map(itemHtml).join('')}
       </button>`).join('') : `<div class="empty">${visits.length ? 'Nic nie znaleziono.' : 'Brak wizyt w kartotece.'}</div>`);
   el.querySelectorAll('.visit').forEach(b => b.onclick = () => visitForm(c, db.visits.find(v => v.id === b.dataset.id)));
@@ -517,6 +532,8 @@ function visitForm(c, v) {
       <input name="date" type="date" value="${esc(v?.date || todayISO())}">
       <button type="button" class="btn ghost" data-shift="1" aria-label="Dzień później">›</button></div>
     <div class="date-quick"><span id="dateWords"></span><button type="button" data-day="0">Dziś</button><button type="button" data-day="-1">Wczoraj</button></div>
+    <label class="radio home-toggle"><input type="checkbox" name="home" ${v?.home ? 'checked' : ''}>
+      <span>🏠 Usługa w domu<small>Usługi z tej wizyty nie liczą się do utargu salonu ani prowizji – mają osobny obrót.</small></span></label>
     <div id="svcs">${(v?.services || [{ kind: c ? 'service' : 'product' }]).map(itemRow).join('')}</div>
     <div class="add-row"><button type="button" class="btn secondary" id="more">+ Usługa</button><button type="button" class="btn prod" id="moreP">+ Sprzedaż</button></div>
     <div class="total"><span>Razem</span><span id="tot">0</span></div>
@@ -536,8 +553,9 @@ function visitForm(c, v) {
       items.push({ kind, name, desc, price });
     }
     if (!items.length) { toast('Dodaj co najmniej jedną usługę lub sprzedaż'); return false; }
-    if (isNew) db.visits.push({ id: uid(), clientId: c ? c.id : null, date, services: items });
-    else Object.assign(v, { date, services: items });
+    const home = f.home.checked;
+    if (isNew) db.visits.push({ id: uid(), clientId: c ? c.id : null, date, home, services: items });
+    else Object.assign(v, { date, home, services: items });
     save(); render();
     const hb = rangeBounds(state.hrange);
     toast(date < hb.from || date > hb.to ? `Zapisano z datą ${fmtDate(date)} – poza zakresem Historii (${RANGES.find(x => x[0] === state.hrange.key)[1].toLowerCase()})` : `Zapisano z datą ${fmtDate(date)}`);
@@ -581,8 +599,7 @@ function visitForm(c, v) {
 
 // ---------- History (all visits by date) ----------
 function renderHistory() {
-  $top.innerHTML = `<h1>Historia</h1><button class="icon-btn" id="anon" style="color:var(--prod)">+ Sprzedaż</button>`;
-  document.getElementById('anon').onclick = () => visitForm(null);
+  $top.innerHTML = `<h1>Historia</h1>`;
   $main.innerHTML = `${rangeControl(state.hrange)}
     <input class="search" id="hq" type="search" placeholder="Szukaj (klient, telefon, usługa, produkt)" value="${esc(state.hquery)}"><div id="hl"></div>`;
   bindRange(state.hrange, renderHistory);
@@ -599,7 +616,7 @@ function drawHistory() {
     .map(v => ({ v, c: byId[v.clientId] || null }))
     .filter(({ v, c }) => v.clientId == null || c) // skip orphans of deleted clients
     .filter(({ v, c }) => !q
-      || `${c ? `${c.firstName} ${c.lastName} ${c.lastName} ${c.firstName} ${c.phone}` : 'bez klienta'} ${v.services.map(s => s.name + ' ' + s.desc).join(' ')}`.toLowerCase().includes(q)
+      || `${c ? `${c.firstName} ${c.lastName} ${c.lastName} ${c.firstName} ${c.phone}` : 'bez klienta'} ${v.home ? 'w domu' : ''} ${v.services.map(s => s.name + ' ' + s.desc).join(' ')}`.toLowerCase().includes(q)
       || (qd && c && c.phone.replace(/\D/g, '').includes(qd)))
     .sort((a, b) => b.v.date.localeCompare(a.v.date));
   const el = document.getElementById('hl');
@@ -619,7 +636,7 @@ function drawHistory() {
       html += `<div class="section-title day-title"><span>${label}</span><span>${money(dayTotals[day])}</span></div>`;
     }
     html += `<button class="card visit" data-v="${v.id}">
-      <div class="visit-head"><span>${c ? esc(fullName(c)) : '<span style="color:var(--prod)">Bez klienta</span>'}</span><span class="price">${money(visitTotal(v))}</span></div>
+      <div class="visit-head"><span>${c ? esc(fullName(c)) : '<span style="color:var(--prod)">Bez klienta</span>'}${homeTag(v)}</span><span class="price">${money(visitTotal(v))}</span></div>
       ${v.services.map(itemHtml).join('')}
     </button>`;
   }
@@ -656,9 +673,7 @@ function breakdown(title, rows, cls) {
       <div class="bar ${cls}"><i style="width:${(r.sum / max * 100).toFixed(1)}%"></i></div></div>`).join('')}</div>`;
 }
 function commissionCard(ym) {
-  const items = db.visits.filter(v => v.date.startsWith(ym)).flatMap(v => v.services);
-  const svcT = items.filter(s => s.kind === 'service').reduce((a, s) => a + s.price, 0);
-  const prodT = items.filter(s => s.kind === 'product').reduce((a, s) => a + s.price, 0);
+  const { salonT: svcT, prodT, homeT } = splitItems(db.visits.filter(v => v.date.startsWith(ym)));
   const cs = commission(svcT, db.settings.tiers), cp = commission(prodT, db.settings.prodTiers);
   const isCurrent = ym === todayISO().slice(0, 7);
   const progress = (c, T, what) => {
@@ -671,7 +686,7 @@ function commissionCard(ym) {
   const line = (label, c, T) => c.has ? `<div class="comm-line"><span>${label} <span class="sub">(${pct(c.rate)} z ${money(T)})</span></span><span class="price">${money(c.value)}</span></div>` : '';
   return `<div class="card">
     <div class="visit-head"><span style="text-transform:capitalize">${fmtMonth(ym)}</span>${isCurrent ? '<span class="sub">bieżący miesiąc</span>' : ''}</div>
-    ${line('Od usług', cs, svcT)}
+    ${line('Od usług w salonie', cs, svcT)}
     ${line('Od sprzedaży', cp, prodT)}
     <div class="comm-total"><span>Prowizja razem</span><span class="price">${money(cs.value + cp.value)}</span></div>
     ${progress(cs, svcT, 'Usługi')}
@@ -681,32 +696,35 @@ function renderSummary() {
   const r = state.srange, b = rangeBounds(r);
   const visits = db.visits.filter(v => inRange(v, b));
   const items = visits.flatMap(v => v.services);
-  const svc = items.filter(s => s.kind === 'service'), prod = items.filter(s => s.kind === 'product');
-  const svcT = svc.reduce((a, s) => a + s.price, 0), prodT = prod.reduce((a, s) => a + s.price, 0);
+  const { salonSvc, homeSvc, salonT: svcT, prodT, homeT } = splitItems(visits);
   $top.innerHTML = `<h1>Podsumowanie</h1>`;
 
   // Commission is always for whole calendar months touched by the range (newest first, not beyond this month).
+  const hasTiers = db.settings.tiers.length || db.settings.prodTiers.length;
+  const setTiers = `<div class="card"><div class="title">Prowizja</div><p class="help">Nie ustawiono progów prowizji dla salonu.</p><button class="btn secondary block" id="gosett">Ustaw progi w Ustawieniach</button></div>`;
   let comm;
-  if (!db.settings.tiers.length && !db.settings.prodTiers.length) {
-    comm = `<div class="card"><div class="title">Prowizja</div><p class="help">Nie ustawiono progów prowizji.</p><button class="btn secondary block" id="gosett">Ustaw progi w Ustawieniach</button></div>`;
-  } else {
+  if (!hasTiers) comm = setTiers;
+  else {
     const dates = db.visits.map(v => v.date).sort();
     const from = r.key === 'all' ? (dates[0] || todayISO()) : b.from;
     const to = [b.to, todayISO()].sort()[0];
     const months = to < from ? [] : monthsBetween(from.slice(0, 7), to.slice(0, 7)).reverse();
     comm = months.length ? months.map(commissionCard).join('') : `<div class="empty">Brak miesięcy w zakresie.</div>`;
-    comm += `<p class="help" style="margin:0 4px">Prowizja liczona jest za pełne miesiące kalendarzowe: od całego obrotu według osiągniętego progu – osobno dla usług i osobno dla sprzedaży.</p>`;
+    comm += `<p class="help" style="margin:0 4px">Prowizja dotyczy tylko salonu i liczona jest za pełne miesiące kalendarzowe: od całego obrotu według osiągniętego progu – osobno dla usług w salonie i osobno dla sprzedaży.</p>`;
   }
 
+  // Totals and commission = salon only; home services are shown separately (turnover only).
   $main.innerHTML = `${rangeControl(r)}
     <div class="stats">
       <div class="stat wide"><div class="l">Utarg razem</div><div class="v">${money(svcT + prodT)}</div></div>
-      <div class="stat svc-c"><div class="l">Obrót z usług</div><div class="v sm">${money(svcT)}</div></div>
+      <div class="stat svc-c"><div class="l">Usługi w salonie</div><div class="v sm">${money(svcT)}</div></div>
       <div class="stat prod-c"><div class="l">Sprzedaż produktów</div><div class="v sm">${money(prodT)}</div></div>
+      <div class="stat home-c" style="grid-column:1/-1"><div class="l">🏠 Usługi w domu</div><div class="v sm">${money(homeT)}</div></div>
     </div>
     <div class="section-title"><span>Prowizja</span></div>
     ${comm}
-    ${breakdown('Usługi wg rodzaju', groupBy(svc), '')}
+    ${breakdown('Usługi w salonie wg rodzaju', groupBy(salonSvc), '')}
+    ${breakdown('Usługi w domu wg rodzaju', groupBy(homeSvc), 'home')}
     ${items.length ? '' : '<div class="empty">Brak usług i sprzedaży w tym zakresie.</div>'}`;
   bindRange(r, renderSummary);
   document.getElementById('gosett')?.addEventListener('click', () => go('settings'));

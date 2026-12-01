@@ -2,7 +2,7 @@
 // Bump VERSION when files change so phones pick up the new version.
 // Privacy: this worker only ever downloads the app's own files (same origin, GET). It never reads
 // localStorage/IndexedDB and never sends client data anywhere.
-const VERSION = 'salon-v15';
+const VERSION = 'salon-v18';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
