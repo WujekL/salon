@@ -1,0 +1,947 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Salon">
+<meta name="theme-color" content="#faf7f4">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Karty klientów</title>
+<style>
+  :root {
+    --bg: #faf7f4; --card: #ffffff; --text: #2a2320; --muted: #8a7d76; --line: #ece5df;
+    --accent: #b0566b; --accent-soft: #f6e7eb; --danger: #c0392b; --ok: #2e7d5b; --ok-soft: #e3f2ea;
+    --prod: #3d6fa8; --prod-soft: #e5eef8;
+    --radius: 14px; --tab-h: 58px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161312; --card: #221d1b; --text: #f1ebe7; --muted: #a2958e; --line: #352e2b;
+      --accent: #e08aa0; --accent-soft: #3a252b; --ok: #6fcf9f; --ok-soft: #1f3329; --prod: #8db5e8; --prod-soft: #1f2a38; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); min-height: 100vh; }
+  header.top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    padding: calc(10px + env(safe-area-inset-top)) 16px 10px; display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--line); min-height: 52px; }
+  header.top h1 { font-size: 20px; margin: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  main { padding: 12px 16px 24px; max-width: 640px; margin: 0 auto; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  .btn { background: var(--accent); color: #fff; border-radius: 12px; padding: 12px 16px; font-weight: 600; }
+  .btn.secondary { background: var(--accent-soft); color: var(--accent); }
+  .btn.ghost { background: var(--card); color: var(--text); border: 1px solid var(--line); }
+  .btn.prod { background: var(--prod-soft); color: var(--prod); }
+  .btn.danger { background: transparent; color: var(--danger); }
+  .btn.block { width: 100%; }
+  .icon-btn { padding: 6px 10px; color: var(--accent); font-size: 17px; font-weight: 600; }
+  .search, select.range { width: 100%; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); font-size: 16px; margin-bottom: 10px; font-family: inherit; }
+  select.range { appearance: none; -webkit-appearance: none; font-weight: 600;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%; background-size: 6px 6px; background-repeat: no-repeat; }
+  .custom-range { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: -2px 0 10px; }
+  .custom-range label { margin-top: 0; }
+  .range-label { color: var(--muted); font-size: 13px; margin: -4px 4px 10px; }
+  .list { background: var(--card); border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); }
+  .row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); width: 100%; text-align: left; }
+  .row:last-child { border-bottom: 0; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+    display: grid; place-items: center; font-weight: 700; flex: none; }
+  .grow { flex: 1; min-width: 0; }
+  .title { font-weight: 600; }
+  .sub { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chev { color: var(--muted); }
+  .empty { text-align: center; color: var(--muted); padding: 40px 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .info-line { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+  .info-line a { color: var(--accent); text-decoration: none; font-weight: 600; }
+  .note { white-space: pre-wrap; color: var(--muted); margin-top: 8px; }
+  .section-title { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 18px 4px 8px; display: flex; justify-content: space-between; gap: 8px; }
+  .visit { width: 100%; text-align: left; display: block; }
+  .visit-head { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 6px; gap: 8px; }
+  .svc { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; }
+  .svc .desc { color: var(--muted); font-size: 14px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; margin-left: 6px; vertical-align: 1px;
+    background: var(--prod-soft); color: var(--prod); }
+  .price { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* Tabs */
+  nav.tabs { position: fixed; bottom: 0; left: 0; right: 0; z-index: 10; display: flex;
+    background: color-mix(in srgb, var(--card) 94%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  nav.tabs button { flex: 1; height: var(--tab-h); display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-size: 11px; color: var(--muted); gap: 2px; }
+  nav.tabs button svg { width: 24px; height: 24px; }
+  nav.tabs button.active { color: var(--accent); }
+  /* Home screen: tiles instead of the tab bar */
+  body.home nav.tabs, header.top[hidden] { display: none; }
+  body.home { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  .home-head { padding: 16px 4px 4px; }
+  .home-head h1 { font-size: 30px; margin: 0; }
+  .home-head .sub { white-space: normal; }
+  .date-row { display: grid; grid-template-columns: 48px 1fr 48px; gap: 8px; }
+  .date-row .btn { padding: 0; font-size: 22px; }
+  .date-quick { display: flex; align-items: center; gap: 8px; margin: 6px 2px 0; font-size: 14px; color: var(--muted); }
+  .date-quick span { flex: 1; }
+  .date-quick button { color: var(--accent); font-weight: 600; padding: 4px 8px; border-radius: 8px; background: var(--accent-soft); font-size: 13px; }
+  .day-title span:first-child::first-letter { text-transform: uppercase; }
+  .ask-back { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.45); display: grid; place-items: center; padding: 24px; }
+  .ask { background: var(--card); border-radius: 18px; padding: 20px 18px 16px; width: 100%; max-width: 340px; animation: up .18s ease-out; }
+  .ask p { margin: 0 0 18px; font-size: 16px; text-align: center; }
+  .ask-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .btn.del { background: var(--danger); color: #fff; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
+  .seg button { padding: 9px; border-radius: 9px; font-weight: 600; color: var(--muted); }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .card.row { border-bottom: 1px solid var(--line); }
+  .tiles { display: flex; flex-direction: column; gap: 14px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 20px 18px; min-height: 92px;
+    display: flex; align-items: center; text-align: left; gap: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.05); width: 100%; }
+  .tile:active { transform: scale(.98); }
+  .tile .ic { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
+  .tile .ic svg { width: 28px; height: 28px; }
+  .tile .t { font-size: 20px; font-weight: 700; flex: 1; }
+  .tile .chev { font-size: 24px; }
+  /* Sheet (form) */
+  .sheet-back { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { background: var(--bg); width: 100%; max-width: 640px; max-height: 94vh; overflow-y: auto; border-radius: 18px 18px 0 0;
+    padding: 0 16px; animation: up .22s ease-out; display: flex; flex-direction: column; }
+  @keyframes up { from { transform: translateY(40px); opacity: .4 } to { transform: none; opacity: 1 } }
+  .sheet-head { position: sticky; top: 0; background: var(--bg); display: flex; align-items: center; padding: 14px 0 10px; z-index: 2; border-bottom: 1px solid var(--line); }
+  .sheet-head h2 { flex: 1; text-align: center; font-size: 17px; margin: 0; }
+  .sheet-head .x { position: absolute; right: 0; top: 8px; font-size: 22px; color: var(--muted); padding: 4px 8px; }
+  .sheet form { flex: 1; padding-bottom: 12px; }
+  .sheet-foot { position: sticky; bottom: 0; background: var(--bg); display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px;
+    padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); z-index: 2; }
+  .sheet-foot .btn { padding: 14px; font-size: 17px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 2px 4px; }
+  input, textarea, select { width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); font: inherit; font-size: 16px; }
+  textarea { min-height: 70px; resize: vertical; }
+  input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .svc-edit { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 12px; padding: 8px 12px 12px; margin-top: 10px; position: relative; }
+  .svc-edit.product { border-left-color: var(--prod); }
+  .svc-edit .kind { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); }
+  .svc-edit.product .kind { color: var(--prod); }
+  .svc-edit .two { display: grid; grid-template-columns: 1fr 110px; gap: 8px; }
+  .svc-edit .rm { position: absolute; top: 6px; right: 6px; color: var(--danger); font-size: 13px; padding: 4px 6px; }
+  .add-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .total { display: flex; justify-content: space-between; font-weight: 700; font-size: 18px; margin: 16px 4px 4px; }
+  /* Summary */
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+  .stat .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .v.sm { font-size: 20px; }
+  .stat .l { color: var(--muted); font-size: 13px; }
+  .stat.wide { grid-column: 1 / -1; background: var(--accent); color: #fff; border-color: transparent; }
+  .stat.wide .l { color: rgba(255,255,255,.85); }
+  .stat.svc-c { border-left: 4px solid var(--accent); }
+  .stat.prod-c { border-left: 4px solid var(--prod); }
+  .bar { height: 6px; border-radius: 3px; background: var(--accent-soft); margin-top: 6px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
+  .bar.prod { background: var(--prod-soft); } .bar.prod > i { background: var(--prod); }
+  .bar.big { height: 10px; border-radius: 5px; background: var(--ok-soft); } .bar.big > i { background: var(--ok); }
+  .comm-line { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+  .comm-total { display: flex; justify-content: space-between; font-weight: 700; font-size: 18px; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 8px; }
+  .hint { background: var(--ok-soft); color: var(--ok); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-weight: 600; font-size: 15px; }
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tab-h) + 20px + env(safe-area-inset-bottom));
+    background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 20px; z-index: 30; font-size: 14px; }
+  p.help { color: var(--muted); font-size: 14px; }
+  .banner { display: flex; align-items: center; gap: 8px; max-width: 608px; margin: 12px 16px 0; padding: 10px 6px 10px 14px;
+    background: var(--accent-soft); border: 1px solid var(--accent); border-radius: var(--radius); }
+  .banner[hidden] { display: none; }
+  @media (min-width: 640px) { .banner { margin: 12px auto 0; } }
+  .tier { display: grid; grid-template-columns: 1fr 90px 36px; gap: 8px; align-items: end; }
+  .tier .rm-tier { color: var(--danger); font-size: 22px; height: 44px; }
+  .radio { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; font-size: 15px; color: var(--text); margin: 0; }
+  .radio input { width: auto; margin-top: 3px; }
+  .radio small { display: block; color: var(--muted); }
+</style>
+</head>
+<body>
+<header class="top" id="top"></header>
+<div class="banner" id="banner" hidden></div>
+<main id="main"></main>
+<nav class="tabs">
+  <button data-tab="home">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>
+    Start</button>
+  <button data-tab="clients">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M17 11a3 3 0 1 0 0-6M22 21c0-3-2-5-5-5.5"/></svg>
+    Klienci</button>
+  <button data-tab="history">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+    Historia</button>
+  <button data-tab="summary">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+    Podsumowanie</button>
+  <button data-tab="settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    Ustawienia</button>
+</nav>
+<datalist id="svc-names"></datalist>
+<datalist id="prod-names"></datalist>
+
+<script>
+'use strict';
+// ---------- Storage ----------
+// Data model: clients[]; visits[] = { id, clientId, date, services: [{ kind: 'service'|'product', name, desc, price }] }
+// settings = { tiers: [{ from, rate }] for service turnover, prodTiers: [{ from, rate }] for product sales turnover }
+// Commission = whole monthly turnover × rate of the highest tier reached (separately for services and sales).
+const KEY = 'salon.v1';
+let db = load();
+function normalize(d) {
+  const s = d.settings || {};
+  d.settings = { tiers: Array.isArray(s.tiers) ? s.tiers : [], prodTiers: Array.isArray(s.prodTiers) ? s.prodTiers : [] };
+  d.visits.forEach(v => v.services.forEach(s => { if (s.kind !== 'product') s.kind = 'service'; }));
+  if (!d.catalog || !Array.isArray(d.catalog.service)) d.catalog = buildCatalog(d);
+  if (!Array.isArray(d.catalog.product)) d.catalog.product = [];
+  return d;
+}
+// catalog = { service: [{ id, name, price|null }], product: [...] } – the user's own list to pick from in the visit form.
+// First run: built from names already used in visits (with the latest price), or a short starter list of services.
+function buildCatalog(d) {
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const last = { service: {}, product: {} };
+  [...d.visits].sort((a, b) => a.date.localeCompare(b.date)).forEach(v => v.services.forEach(s => { last[s.kind][s.name] = s.price; }));
+  const mk = o => Object.entries(o).map(([name, price]) => ({ id: newId(), name, price }));
+  const c = { service: mk(last.service), product: mk(last.product) };
+  if (!d.visits.length) c.service = ['Strzyżenie damskie', 'Strzyżenie męskie', 'Koloryzacja', 'Modelowanie'].map(name => ({ id: newId(), name, price: null }));
+  return c;
+}
+function load() {
+  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.clients)) return normalize(d); } catch {}
+  return normalize({ clients: [], visits: [] });
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(db)); }
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = n => new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN' }).format(n || 0);
+const pct = n => new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2 }).format(n) + '%';
+const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const todayISO = () => isoOf(new Date());
+const addDays = (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return isoOf(d); };
+const fmtDate = iso => new Date(iso + 'T12:00').toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
+const fmtMonth = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('pl-PL', { month: 'long', year: 'numeric' }); };
+const parseNum = s => { const n = parseFloat(String(s).replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? Math.round(n * 100) / 100 : NaN; };
+const numStr = n => n == null || n === '' ? '' : String(n).replace('.', ',');
+const fullName = c => `${c.firstName} ${c.lastName}`.trim();
+const visitTotal = v => v.services.reduce((a, s) => a + (s.price || 0), 0);
+const visitsOf = id => db.visits.filter(v => v.clientId === id).sort((a, b) => b.date.localeCompare(a.date));
+const initials = c => esc((c.firstName[0] || '') + (c.lastName[0] || '')).toUpperCase();
+const itemHtml = s => `<div class="svc"><div><div>${esc(s.name)}${s.kind === 'product' ? '<span class="tag">sprzedaż</span>' : ''}</div>${s.desc ? `<div class="desc">${esc(s.desc)}</div>` : ''}</div><div class="price">${money(s.price)}</div></div>`;
+
+// ---------- Date ranges ----------
+const RANGES = [['month', 'Ten miesiąc'], ['prev', 'Poprzedni miesiąc'], ['7', 'Ostatnie 7 dni'], ['30', 'Ostatnie 30 dni'],
+  ['90', 'Ostatnie 90 dni'], ['year', 'Ten rok'], ['365', 'Ostatnie 12 miesięcy'], ['all', 'Wszystko'], ['custom', 'Własny zakres…']];
+function rangeBounds(r) {
+  const t = todayISO(), [y, m] = t.split('-').map(Number);
+  switch (r.key) {
+    case 'month': return { from: t.slice(0, 8) + '01', to: isoOf(new Date(y, m, 0)) };
+    case 'prev': return { from: isoOf(new Date(y, m - 2, 1)), to: isoOf(new Date(y, m - 1, 0)) };
+    case '7': case '30': case '90': return { from: addDays(t, -(Number(r.key) - 1)), to: t };
+    case '365': return { from: addDays(t, -364), to: t };
+    case 'year': return { from: `${y}-01-01`, to: `${y}-12-31` };
+    case 'custom': return { from: r.from || t.slice(0, 8) + '01', to: r.to || t };
+    default: return { from: '0000-01-01', to: '9999-12-31' };
+  }
+}
+function rangeLabel(r) {
+  if (r.key === 'all') return 'Wszystkie wpisy';
+  const b = rangeBounds(r);
+  return b.from === b.to ? fmtDate(b.from) : `${fmtDate(b.from)} – ${fmtDate(b.to)}`;
+}
+function rangeControl(r) {
+  return `<select class="range" id="rsel">${RANGES.map(([k, l]) => `<option value="${k}"${k === r.key ? ' selected' : ''}>${l}</option>`).join('')}</select>
+    ${r.key === 'custom' ? `<div class="custom-range"><div><label>Od</label><input type="date" id="rfrom" value="${rangeBounds(r).from}"></div>
+      <div><label>Do</label><input type="date" id="rto" value="${rangeBounds(r).to}"></div></div>` : ''}
+    <div class="range-label">${rangeLabel(r)}</div>`;
+}
+function bindRange(r, rerender) {
+  document.getElementById('rsel').onchange = e => {
+    const b = rangeBounds(r); r.key = e.target.value;
+    if (r.key === 'custom') { r.from = b.from === '0000-01-01' ? todayISO().slice(0, 8) + '01' : b.from; r.to = b.to === '9999-12-31' ? todayISO() : b.to; }
+    rerender();
+  };
+  const f = document.getElementById('rfrom'), t = document.getElementById('rto');
+  if (f) f.onchange = () => { if (f.value) { r.from = f.value; if (r.to < r.from) r.to = r.from; rerender(); } };
+  if (t) t.onchange = () => { if (t.value) { r.to = t.value; if (r.from > r.to) r.from = r.to; rerender(); } };
+}
+const inRange = (v, b) => v.date >= b.from && v.date <= b.to;
+
+// ---------- Commission ----------
+const sortedTiers = list => [...list].sort((a, b) => a.from - b.from);
+function commission(T, tiers) {
+  const t = sortedTiers(tiers);
+  let cur = null; for (const x of t) if (x.from <= T) cur = x;
+  const next = t.find(x => x.from > T);
+  return { value: cur ? Math.round(T * cur.rate) / 100 : 0, rate: cur ? cur.rate : 0, cur, next, missing: next ? next.from - T : 0, has: t.length > 0 };
+}
+
+// ---------- Navigation ----------
+let state = { tab: 'home', clientId: null, query: '', hquery: '',
+  hrange: { key: 'all' }, srange: { key: 'month' } };
+const $top = document.getElementById('top'), $main = document.getElementById('main');
+document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => go(b.dataset.tab));
+function go(tab) { state.tab = tab; state.clientId = null; state.settingsPage = null; render(); window.scrollTo(0, 0); }
+
+function render() {
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
+  document.body.classList.toggle('home', state.tab === 'home');
+  $top.hidden = state.tab === 'home';
+  if (state.tab === 'home') renderHome();
+  else if (state.tab === 'clients') state.clientId ? renderClient() : renderClients();
+  else if (state.tab === 'history') renderHistory();
+  else if (state.tab === 'summary') renderSummary();
+  else renderSettings();
+}
+
+// ---------- Home screen (tiles) ----------
+const plural = (n, one, few, many) => n === 1 ? one : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? few : many;
+function renderHome() {
+  const icon = k => document.querySelector(`nav.tabs [data-tab="${k}"] svg`).outerHTML;
+  const tiles = [['clients', 'Klienci'], ['history', 'Historia'], ['summary', 'Podsumowanie'], ['settings', 'Ustawienia']];
+  $main.innerHTML = `
+    <div class="home-head"><h1>Salon</h1>
+      <div class="sub">${new Date().toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, ch => ch.toUpperCase())}</div></div>
+    <div class="tiles" style="margin-top:20px">${tiles.map(([k, t]) => `
+      <button class="tile" data-go="${k}"><span class="ic">${icon(k)}</span><span class="t">${t}</span><span class="chev">›</span></button>`).join('')}</div>`;
+  $main.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+}
+
+// ---------- Clients list ----------
+function renderClients() {
+  $top.innerHTML = `<h1>Klienci</h1><button class="icon-btn" id="add">+ Nowy</button>`;
+  document.getElementById('add').onclick = () => clientForm();
+  $main.innerHTML = `<input class="search" id="q" type="search" placeholder="Szukaj (imię, nazwisko, telefon)" value="${esc(state.query)}">
+    <button class="btn prod block" id="anon" style="margin-bottom:12px">+ Sprzedaż bez klienta</button><div id="lst"></div>`;
+  document.getElementById('anon').onclick = () => visitForm(null);
+  const q = document.getElementById('q');
+  q.oninput = () => { state.query = q.value; drawList(); };
+  drawList();
+}
+function drawList() {
+  const q = state.query.trim().toLowerCase(), qd = q.replace(/\D/g, '');
+  const items = db.clients
+    .filter(c => !q || `${c.firstName} ${c.lastName} ${c.lastName} ${c.firstName} ${c.phone}`.toLowerCase().includes(q) || (qd && c.phone.replace(/\D/g, '').includes(qd)))
+    .sort((a, b) => a.lastName.localeCompare(b.lastName, 'pl') || a.firstName.localeCompare(b.firstName, 'pl'));
+  const el = document.getElementById('lst');
+  if (!db.clients.length) { el.innerHTML = `<div class="empty">Brak klientów.<br><br><button class="btn" id="first">Dodaj pierwszego klienta</button></div>`; document.getElementById('first').onclick = () => clientForm(); return; }
+  if (!items.length) { el.innerHTML = `<div class="empty">Nic nie znaleziono.</div>`; return; }
+  el.innerHTML = `<div class="list">${items.map(c => {
+    const last = visitsOf(c.id)[0];
+    return `<button class="row" data-id="${c.id}"><div class="avatar">${initials(c)}</div>
+      <div class="grow"><div class="title">${esc(c.lastName)} ${esc(c.firstName)}</div>
+      <div class="sub">${esc(c.phone)}${last ? ' · ostatnio ' + fmtDate(last.date) : ''}</div></div><span class="chev">›</span></button>`;
+  }).join('')}</div>`;
+  el.querySelectorAll('.row').forEach(r => r.onclick = () => { state.clientId = r.dataset.id; render(); window.scrollTo(0, 0); });
+}
+
+// ---------- Client card ----------
+function renderClient() {
+  const c = db.clients.find(x => x.id === state.clientId);
+  if (!c) { state.clientId = null; return render(); }
+  const visits = visitsOf(c.id);
+  const sum = visits.reduce((a, v) => a + visitTotal(v), 0);
+  // History search sits behind the magnifier; reset it when another client is opened.
+  if (state.cSearchFor !== c.id) { state.cSearchFor = c.id; state.cSearchOpen = false; state.cq = ''; }
+  $top.innerHTML = `<button class="icon-btn" id="back">‹ Klienci</button><h1></h1>
+    <button class="icon-btn" id="find" aria-label="Szukaj w historii" style="${state.cSearchOpen ? 'background:var(--accent-soft);border-radius:10px' : ''}">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="display:block"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+    <button class="icon-btn" id="edit">Edytuj</button>`;
+  document.getElementById('back').onclick = () => { state.clientId = null; render(); };
+  document.getElementById('edit').onclick = () => clientForm(c);
+  document.getElementById('find').onclick = () => {
+    state.cSearchOpen = !state.cSearchOpen; if (!state.cSearchOpen) state.cq = '';
+    renderClient();
+    if (state.cSearchOpen) { const i = document.getElementById('cq'); i.focus(); i.scrollIntoView({ block: 'center' }); }
+  };
+  $main.innerHTML = `
+    <div class="card">
+      <div style="display:flex;gap:12px;align-items:center"><div class="avatar" style="width:52px;height:52px;font-size:18px">${initials(c)}</div>
+      <div><div class="title" style="font-size:20px">${esc(fullName(c))}</div>
+      <div class="info-line">${c.phone ? `<a href="#" id="phone">📞 ${esc(c.phone)}</a>` : ''}</div></div></div>
+      ${c.note ? `<div class="note">${esc(c.note)}</div>` : ''}
+    </div>
+    <button class="btn block" id="addv">+ Dodaj wizytę / sprzedaż</button>
+    <div class="section-title"><span>Historia (${visits.length})</span><span>Razem ${money(sum)}</span></div>
+    ${state.cSearchOpen ? `<input class="search" id="cq" type="search" placeholder="Szukaj: usługa, produkt, data (np. 12.11 lub listopad)" value="${esc(state.cq)}">` : ''}
+    <div id="vl"></div>`;
+  document.getElementById('addv').onclick = () => visitForm(c);
+  document.getElementById('phone')?.addEventListener('click', e => { e.preventDefault(); phoneMenu(c); });
+  const cq = document.getElementById('cq');
+  if (cq) cq.oninput = () => { state.cq = cq.value; drawClientVisits(c, visits); };
+  drawClientVisits(c, visits);
+}
+// Tap on the phone number → choose call or SMS.
+function phoneMenu(c) {
+  const num = c.phone.replace(/[^\d+]/g, '');
+  const back = document.createElement('div');
+  back.className = 'ask-back';
+  back.innerHTML = `<div class="ask" role="dialog" aria-modal="true"><p><b>${esc(fullName(c))}</b><br><span class="sub">${esc(c.phone)}</span></p>
+    <div style="display:grid;gap:10px">
+      <a class="btn block" href="tel:${esc(num)}" style="text-align:center;text-decoration:none">📞 Zadzwoń</a>
+      <a class="btn secondary block" href="sms:${esc(num)}" style="text-align:center;text-decoration:none">💬 Wyślij SMS</a>
+      <button type="button" class="btn ghost block" data-no>Anuluj</button></div></div>`;
+  document.body.appendChild(back);
+  const close = () => back.remove();
+  back.querySelector('[data-no]').onclick = close;
+  back.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setTimeout(close, 300)));
+  back.addEventListener('click', e => { if (e.target === back) close(); });
+}
+// Text a visit can be found by: service/product names and descriptions, date in several formats.
+function visitSearchText(v) {
+  const [y, m, d] = v.date.split('-');
+  return [v.date, fmtDate(v.date), `${+d}.${+m}.${y}`, `${d}.${m}.${y}`, fmtMonth(v.date.slice(0, 7)),
+    ...v.services.map(s => `${s.name} ${s.desc} ${s.kind === 'product' ? 'sprzedaż produkt' : 'usługa'}`)].join(' ').toLowerCase();
+}
+function drawClientVisits(c, visits) {
+  const words = state.cq.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = words.length ? visits.filter(v => { const t = visitSearchText(v); return words.every(w => t.includes(w)); }) : visits;
+  const el = document.getElementById('vl');
+  el.innerHTML = (words.length ? `<div class="sub" style="margin:-2px 4px 8px">Znaleziono: ${list.length} ${plural(list.length, 'wizyta', 'wizyty', 'wizyt')} · ${money(list.reduce((a, v) => a + visitTotal(v), 0))}</div>` : '') +
+    (list.length ? list.map(v => `
+      <button class="card visit" data-id="${v.id}">
+        <div class="visit-head"><span>${fmtDate(v.date)}</span><span class="price">${money(visitTotal(v))}</span></div>
+        ${v.services.map(itemHtml).join('')}
+      </button>`).join('') : `<div class="empty">${visits.length ? 'Nic nie znaleziono.' : 'Brak wizyt w kartotece.'}</div>`);
+  el.querySelectorAll('.visit').forEach(b => b.onclick = () => visitForm(c, db.visits.find(v => v.id === b.dataset.id)));
+}
+
+// ---------- Sheet helper: big Cancel / Save buttons at the bottom ----------
+function sheet(title, bodyHtml, onSave, okLabel = 'Zapisz') {
+  const back = document.createElement('div');
+  back.className = 'sheet-back';
+  back.innerHTML = `<div class="sheet"><div class="sheet-head"><h2>${esc(title)}</h2><button type="button" class="x" data-x aria-label="Zamknij">✕</button></div>
+    <form>${bodyHtml}<button type="submit" hidden></button></form>
+    <div class="sheet-foot"><button type="button" class="btn ghost" data-x>Anuluj</button><button type="button" class="btn" data-ok>${esc(okLabel)}</button></div></div>`;
+  document.body.appendChild(back);
+  const close = () => back.remove();
+  back.querySelectorAll('[data-x]').forEach(b => b.onclick = close);
+  const form = back.querySelector('form');
+  const submit = () => { if (onSave(form) !== false) close(); };
+  back.querySelector('[data-ok]').onclick = submit;
+  form.onsubmit = e => { e.preventDefault(); submit(); };
+  return { el: back, form, close };
+}
+
+function clientForm(c) {
+  const isNew = !c;
+  const s = sheet(isNew ? 'Nowy klient' : 'Edycja klienta', `
+    <label>Imię *</label><input name="firstName" autocomplete="off" autocapitalize="words" value="${esc(c?.firstName)}">
+    <label>Nazwisko *</label><input name="lastName" autocomplete="off" autocapitalize="words" value="${esc(c?.lastName)}">
+    <label>Numer telefonu *</label><input name="phone" type="tel" inputmode="tel" autocomplete="off" value="${esc(c?.phone)}">
+    <label>Opis (opcjonalnie)</label><textarea name="note" placeholder="np. alergie, preferencje, kolor farby…">${esc(c?.note)}</textarea>
+    ${isNew ? '' : `<button type="button" class="btn danger block" id="del" style="margin-top:24px">Usuń klienta</button>`}`, f => {
+    const d = Object.fromEntries(new FormData(f));
+    for (const k in d) d[k] = d[k].trim();
+    if (!d.firstName || !d.lastName || !d.phone) { toast('Uzupełnij imię, nazwisko i telefon'); return false; }
+    if (isNew) { const nc = { id: uid(), ...d, createdAt: new Date().toISOString() }; db.clients.push(nc); state.clientId = nc.id; }
+    else Object.assign(c, d);
+    save(); render(); toast('Zapisano');
+  }, isNew ? 'Dodaj' : 'Zapisz');
+  if (isNew) setTimeout(() => s.form.firstName.focus(), 250);
+  s.el.querySelector('#del')?.addEventListener('click', async () => {
+    const n = visitsOf(c.id).length;
+    if (!await ask(`Usunąć klienta ${fullName(c)}${n ? ` i ${n} wizyt(y) z kartoteki` : ''}? Tego nie da się cofnąć.`)) return;
+    db.clients = db.clients.filter(x => x.id !== c.id);
+    db.visits = db.visits.filter(v => v.clientId !== c.id);
+    save(); s.close(); state.clientId = null; render(); toast('Usunięto klienta');
+  });
+}
+
+// ---------- Visit form (services + product sales) ----------
+const catList = kind => [...db.catalog[kind]].sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+const catById = (kind, id) => db.catalog[kind].find(x => x.id === id);
+// Name field = dropdown with the user's list + "Inna (wpisz)…" for a one-off name typed by hand.
+function itemRow(s = {}) {
+  const p = s.kind === 'product', kind = p ? 'product' : 'service', cat = catList(kind);
+  const known = !s.name || cat.some(x => x.name === s.name);
+  const showText = !known || !cat.length;
+  const opts = `<option value="">— wybierz —</option>` +
+    cat.map(x => `<option value="${esc(x.id)}"${x.name === s.name ? ' selected' : ''}>${esc(x.name)}${x.price != null ? ` – ${money(x.price)}` : ''}</option>`).join('') +
+    `<option value="__other"${!known ? ' selected' : ''}>Inna (wpisz)…</option>`;
+  return `<div class="svc-edit${p ? ' product' : ''}" data-kind="${kind}"><button type="button" class="rm">Usuń</button>
+    <div class="kind">${p ? 'Sprzedaż produktu' : 'Usługa'}</div>
+    <div class="two"><div><label>${p ? 'Produkt' : 'Rodzaj usługi'} *</label>
+      <select data-f="pick"${cat.length ? '' : ' hidden'}>${opts}</select>
+      <input data-f="name" autocomplete="off" placeholder="${p ? 'wpisz nazwę produktu' : 'wpisz rodzaj usługi'}" value="${known ? '' : esc(s.name)}"${showText ? '' : ' hidden'} style="${cat.length ? 'margin-top:6px' : ''}"></div>
+    <div><label>Cena (zł) *</label><input data-f="price" inputmode="decimal" placeholder="0,00" value="${numStr(s.price)}"></div></div>
+    <label>Opis (opcjonalnie)</label><input data-f="desc" autocomplete="off" placeholder="${p ? 'np. 2 szt., 250 ml' : 'np. farba 7.1, oxy 6%'}" value="${esc(s.desc)}"></div>`;
+}
+// c = null → sale / service for someone without a client card
+function visitForm(c, v) {
+  const isNew = !v;
+  const s = sheet(isNew ? (c ? 'Nowa wizyta' : 'Sprzedaż bez klienta') : 'Edycja wizyty', `
+    <div class="sub" style="text-align:center;margin-top:8px">${c ? esc(fullName(c)) : 'Bez karty klienta – liczy się do utargu i prowizji'}</div>
+    <label>Data wykonania *</label>
+    <div class="date-row"><button type="button" class="btn ghost" data-shift="-1" aria-label="Dzień wcześniej">‹</button>
+      <input name="date" type="date" value="${esc(v?.date || todayISO())}">
+      <button type="button" class="btn ghost" data-shift="1" aria-label="Dzień później">›</button></div>
+    <div class="date-quick"><span id="dateWords"></span><button type="button" data-day="0">Dziś</button><button type="button" data-day="-1">Wczoraj</button></div>
+    <div id="svcs">${(v?.services || [{ kind: c ? 'service' : 'product' }]).map(itemRow).join('')}</div>
+    <div class="add-row"><button type="button" class="btn secondary" id="more">+ Usługa</button><button type="button" class="btn prod" id="moreP">+ Sprzedaż</button></div>
+    <div class="total"><span>Razem</span><span id="tot">0</span></div>
+    ${isNew ? '' : `<button type="button" class="btn danger block" id="del" style="margin-top:12px">Usuń wizytę</button>`}`, f => {
+    const date = f.date.value;
+    if (!date) { toast('Podaj datę'); return false; }
+    const items = [];
+    for (const r of f.querySelectorAll('.svc-edit')) {
+      const g = k => r.querySelector(`[data-f="${k}"]`).value.trim();
+      const kind = r.dataset.kind, pick = r.querySelector('[data-f="pick"]');
+      const name = pick.hidden || pick.value === '__other' ? g('name') : (catById(kind, pick.value)?.name || '');
+      const priceRaw = g('price'), desc = g('desc');
+      if (!name && !priceRaw && !desc) continue;
+      const price = parseNum(priceRaw);
+      if (!name) { toast(kind === 'product' ? 'Podaj nazwę produktu' : 'Podaj rodzaj usługi'); return false; }
+      if (isNaN(price) || price < 0) { toast(`Podaj poprawną cenę dla: ${name}`); return false; }
+      items.push({ kind, name, desc, price });
+    }
+    if (!items.length) { toast('Dodaj co najmniej jedną usługę lub sprzedaż'); return false; }
+    if (isNew) db.visits.push({ id: uid(), clientId: c ? c.id : null, date, services: items });
+    else Object.assign(v, { date, services: items });
+    save(); render();
+    const hb = rangeBounds(state.hrange);
+    toast(date < hb.from || date > hb.to ? `Zapisano z datą ${fmtDate(date)} – poza zakresem Historii (${RANGES.find(x => x[0] === state.hrange.key)[1].toLowerCase()})` : `Zapisano z datą ${fmtDate(date)}`);
+  }, isNew ? 'Dodaj' : 'Zapisz');
+  // Date: arrows and quick buttons work even where the system date picker does not open.
+  const dIn = s.form.date, dWords = s.el.querySelector('#dateWords');
+  const showDate = () => {
+    dWords.textContent = dIn.value ? new Date(dIn.value + 'T12:00').toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : 'wybierz datę';
+  };
+  s.el.querySelectorAll('[data-shift]').forEach(b => b.onclick = () => { dIn.value = addDays(dIn.value || todayISO(), Number(b.dataset.shift)); showDate(); });
+  s.el.querySelectorAll('[data-day]').forEach(b => b.onclick = () => { dIn.value = addDays(todayISO(), Number(b.dataset.day)); showDate(); });
+  dIn.addEventListener('input', showDate); dIn.addEventListener('change', showDate);
+  showDate();
+  const box = s.el.querySelector('#svcs'), tot = s.el.querySelector('#tot');
+  const recalc = () => {
+    let t = 0; box.querySelectorAll('[data-f="price"]').forEach(i => { const p = parseNum(i.value); if (!isNaN(p)) t += p; });
+    tot.textContent = money(t);
+    box.querySelectorAll('.rm').forEach(b => b.style.display = box.children.length > 1 ? '' : 'none');
+  };
+  const add = kind => { box.insertAdjacentHTML('beforeend', itemRow({ kind })); recalc(); box.lastElementChild.querySelector('select:not([hidden]), input').focus(); };
+  box.addEventListener('input', recalc);
+  // Picking from the list fills in its default price; "Inna" reveals the text field.
+  box.addEventListener('change', e => {
+    if (e.target.dataset.f !== 'pick') return;
+    const row = e.target.closest('.svc-edit'), txt = row.querySelector('[data-f="name"]');
+    if (e.target.value === '__other') { txt.hidden = false; txt.focus(); return; }
+    txt.hidden = true; txt.value = '';
+    const it = catById(row.dataset.kind, e.target.value);
+    if (it && it.price != null) { row.querySelector('[data-f="price"]').value = numStr(it.price); recalc(); }
+  });
+  box.addEventListener('click', e => { if (e.target.classList.contains('rm')) { e.target.parentElement.remove(); recalc(); } });
+  s.el.querySelector('#more').onclick = () => add('service');
+  s.el.querySelector('#moreP').onclick = () => add('product');
+  recalc();
+  s.el.querySelector('#del')?.addEventListener('click', async () => {
+    if (!await ask('Usunąć tę wizytę? Tego nie da się cofnąć.')) return;
+    db.visits = db.visits.filter(x => x.id !== v.id);
+    save(); s.close(); render(); toast('Usunięto wizytę');
+  });
+}
+
+// ---------- History (all visits by date) ----------
+function renderHistory() {
+  $top.innerHTML = `<h1>Historia</h1><button class="icon-btn" id="anon" style="color:var(--prod)">+ Sprzedaż</button>`;
+  document.getElementById('anon').onclick = () => visitForm(null);
+  $main.innerHTML = `${rangeControl(state.hrange)}
+    <input class="search" id="hq" type="search" placeholder="Szukaj (klient, telefon, usługa, produkt)" value="${esc(state.hquery)}"><div id="hl"></div>`;
+  bindRange(state.hrange, renderHistory);
+  const q = document.getElementById('hq');
+  q.oninput = () => { state.hquery = q.value; drawHistory(); };
+  drawHistory();
+}
+function drawHistory() {
+  const q = state.hquery.trim().toLowerCase(), qd = q.replace(/\D/g, '');
+  const b = rangeBounds(state.hrange);
+  const byId = Object.fromEntries(db.clients.map(c => [c.id, c]));
+  const list = db.visits
+    .filter(v => inRange(v, b))
+    .map(v => ({ v, c: byId[v.clientId] || null }))
+    .filter(({ v, c }) => v.clientId == null || c) // skip orphans of deleted clients
+    .filter(({ v, c }) => !q
+      || `${c ? `${c.firstName} ${c.lastName} ${c.lastName} ${c.firstName} ${c.phone}` : 'bez klienta'} ${v.services.map(s => s.name + ' ' + s.desc).join(' ')}`.toLowerCase().includes(q)
+      || (qd && c && c.phone.replace(/\D/g, '').includes(qd)))
+    .sort((a, b) => b.v.date.localeCompare(a.v.date));
+  const el = document.getElementById('hl');
+  // Entries hidden by the range – say so, so a back-dated visit never looks "lost".
+  const outside = state.hrange.key === 'all' ? 0 : db.visits.filter(v => !inRange(v, b) && (v.clientId == null || byId[v.clientId])).length;
+  const more = outside ? `<button class="btn ghost block" id="showAll" style="margin-top:8px">Pokaż wszystkie (${outside} ${plural(outside, 'wpis', 'wpisy', 'wpisów')} poza zakresem)</button>` : '';
+  if (!list.length) { el.innerHTML = `<div class="empty">${db.visits.length ? 'Brak wpisów w tym zakresie.' : 'Brak wykonanych usług.'}</div>${more}`; bindShowAll(); return; }
+  const total = list.reduce((a, x) => a + visitTotal(x.v), 0);
+  const n = list.length, word = plural(n, 'wizyta', 'wizyty', 'wizyt');
+  // Grouped by the date the service was performed (newest first), with the day's total.
+  const dayTotals = {}; list.forEach(({ v }) => dayTotals[v.date] = (dayTotals[v.date] || 0) + visitTotal(v));
+  let html = `<div class="sub" style="margin:0 4px 4px">${n} ${word} · razem <b>${money(total)}</b></div>`, day = '';
+  for (const { v, c } of list) {
+    if (v.date !== day) {
+      day = v.date;
+      const label = new Date(day + 'T12:00').toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      html += `<div class="section-title day-title"><span>${label}</span><span>${money(dayTotals[day])}</span></div>`;
+    }
+    html += `<button class="card visit" data-v="${v.id}">
+      <div class="visit-head"><span>${c ? esc(fullName(c)) : '<span style="color:var(--prod)">Bez klienta</span>'}</span><span class="price">${money(visitTotal(v))}</span></div>
+      ${v.services.map(itemHtml).join('')}
+    </button>`;
+  }
+  el.innerHTML = html + more;
+  bindShowAll();
+  el.querySelectorAll('.visit').forEach(bt => bt.onclick = () => {
+    const v = db.visits.find(x => x.id === bt.dataset.v);
+    if (v.clientId == null) return visitForm(null, v);
+    state.tab = 'clients'; state.clientId = v.clientId; render(); window.scrollTo(0, 0);
+  });
+}
+
+function bindShowAll() {
+  document.getElementById('showAll')?.addEventListener('click', () => { state.hrange = { key: 'all' }; renderHistory(); });
+}
+
+// ---------- Summary ----------
+function monthsBetween(fromYM, toYM) {
+  const out = []; let [y, m] = fromYM.split('-').map(Number); const [ty, tm] = toYM.split('-').map(Number);
+  while (y < ty || (y === ty && m <= tm)) { out.push(`${y}-${String(m).padStart(2, '0')}`); if (++m > 12) { m = 1; y++; } }
+  return out;
+}
+function groupBy(items) {
+  const by = {};
+  items.forEach(s => { by[s.name] = by[s.name] || { n: 0, sum: 0 }; by[s.name].n++; by[s.name].sum += s.price || 0; });
+  return Object.entries(by).sort((a, b) => b[1].sum - a[1].sum);
+}
+function breakdown(title, rows, cls) {
+  if (!rows.length) return '';
+  const max = Math.max(1, ...rows.map(r => r[1].sum));
+  return `<div class="section-title"><span>${title}</span></div>
+    <div class="list">${rows.map(([n, r]) => `<div class="row" style="display:block">
+      <div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(n)} <span class="sub">× ${r.n}</span></span><span class="price">${money(r.sum)}</span></div>
+      <div class="bar ${cls}"><i style="width:${(r.sum / max * 100).toFixed(1)}%"></i></div></div>`).join('')}</div>`;
+}
+function commissionCard(ym) {
+  const items = db.visits.filter(v => v.date.startsWith(ym)).flatMap(v => v.services);
+  const svcT = items.filter(s => s.kind === 'service').reduce((a, s) => a + s.price, 0);
+  const prodT = items.filter(s => s.kind === 'product').reduce((a, s) => a + s.price, 0);
+  const cs = commission(svcT, db.settings.tiers), cp = commission(prodT, db.settings.prodTiers);
+  const isCurrent = ym === todayISO().slice(0, 7);
+  const progress = (c, T, what) => {
+    if (!c.has) return '';
+    if (!c.next) return `<div class="hint">${what}: osiągnięty najwyższy próg 🎉</div>`;
+    const lo = c.cur ? c.cur.from : 0, w = Math.max(0, Math.min(100, (T - lo) / (c.next.from - lo) * 100));
+    return `<div class="bar big" style="margin-top:12px"><i style="width:${w.toFixed(1)}%"></i></div>
+      <div class="hint">${what}: do progu ${pct(c.next.rate)} ${isCurrent ? 'brakuje' : 'brakowało'} ${money(c.missing)}</div>`;
+  };
+  const line = (label, c, T) => c.has ? `<div class="comm-line"><span>${label} <span class="sub">(${pct(c.rate)} z ${money(T)})</span></span><span class="price">${money(c.value)}</span></div>` : '';
+  return `<div class="card">
+    <div class="visit-head"><span style="text-transform:capitalize">${fmtMonth(ym)}</span>${isCurrent ? '<span class="sub">bieżący miesiąc</span>' : ''}</div>
+    ${line('Od usług', cs, svcT)}
+    ${line('Od sprzedaży', cp, prodT)}
+    <div class="comm-total"><span>Prowizja razem</span><span class="price">${money(cs.value + cp.value)}</span></div>
+    ${progress(cs, svcT, 'Usługi')}
+    ${progress(cp, prodT, 'Sprzedaż')}</div>`;
+}
+function renderSummary() {
+  const r = state.srange, b = rangeBounds(r);
+  const visits = db.visits.filter(v => inRange(v, b));
+  const items = visits.flatMap(v => v.services);
+  const svc = items.filter(s => s.kind === 'service'), prod = items.filter(s => s.kind === 'product');
+  const svcT = svc.reduce((a, s) => a + s.price, 0), prodT = prod.reduce((a, s) => a + s.price, 0);
+  $top.innerHTML = `<h1>Podsumowanie</h1>`;
+
+  // Commission is always for whole calendar months touched by the range (newest first, not beyond this month).
+  let comm;
+  if (!db.settings.tiers.length && !db.settings.prodTiers.length) {
+    comm = `<div class="card"><div class="title">Prowizja</div><p class="help">Nie ustawiono progów prowizji.</p><button class="btn secondary block" id="gosett">Ustaw progi w Ustawieniach</button></div>`;
+  } else {
+    const dates = db.visits.map(v => v.date).sort();
+    const from = r.key === 'all' ? (dates[0] || todayISO()) : b.from;
+    const to = [b.to, todayISO()].sort()[0];
+    const months = to < from ? [] : monthsBetween(from.slice(0, 7), to.slice(0, 7)).reverse();
+    comm = months.length ? months.map(commissionCard).join('') : `<div class="empty">Brak miesięcy w zakresie.</div>`;
+    comm += `<p class="help" style="margin:0 4px">Prowizja liczona jest za pełne miesiące kalendarzowe: od całego obrotu według osiągniętego progu – osobno dla usług i osobno dla sprzedaży.</p>`;
+  }
+
+  $main.innerHTML = `${rangeControl(r)}
+    <div class="stats">
+      <div class="stat wide"><div class="l">Utarg razem</div><div class="v">${money(svcT + prodT)}</div></div>
+      <div class="stat svc-c"><div class="l">Obrót z usług</div><div class="v sm">${money(svcT)}</div></div>
+      <div class="stat prod-c"><div class="l">Sprzedaż produktów</div><div class="v sm">${money(prodT)}</div></div>
+    </div>
+    <div class="section-title"><span>Prowizja</span></div>
+    ${comm}
+    ${breakdown('Usługi wg rodzaju', groupBy(svc), '')}
+    ${items.length ? '' : '<div class="empty">Brak usług i sprzedaży w tym zakresie.</div>'}`;
+  bindRange(r, renderSummary);
+  document.getElementById('gosett')?.addEventListener('click', () => go('settings'));
+}
+
+// ---------- Settings (commission tiers) + backup ----------
+function tierRow(t = {}) {
+  return `<div class="tier"><div><label>Od obrotu (zł)</label><input data-t="from" inputmode="decimal" placeholder="np. 10000" value="${numStr(t.from)}"></div>
+    <div><label>Prowizja %</label><input data-t="rate" inputmode="decimal" placeholder="np. 15" value="${numStr(t.rate)}"></div>
+    <button type="button" class="rm-tier" aria-label="Usuń próg">✕</button></div>`;
+}
+// ---------- Settings → Services & products list ----------
+function renderCatalog() {
+  const kind = state.catKind || 'service', p = kind === 'product', list = catList(kind);
+  $top.innerHTML = `<button class="icon-btn" id="back">‹ Ustawienia</button><h1></h1><button class="icon-btn" id="addCat">+ Dodaj</button>`;
+  document.getElementById('back').onclick = () => { state.settingsPage = null; render(); window.scrollTo(0, 0); };
+  document.getElementById('addCat').onclick = () => catForm(kind);
+  $main.innerHTML = `
+    <h2 style="margin:4px 4px 12px;font-size:22px">Usługi i produkty</h2>
+    <div class="seg"><button data-k="service" class="${p ? '' : 'on'}">Usługi (${db.catalog.service.length})</button><button data-k="product" class="${p ? 'on' : ''}">Produkty (${db.catalog.product.length})</button></div>
+    <p class="help" style="margin:10px 4px">Te pozycje wybierasz z listy przy dodawaniu wizyty – cena domyślna wpisze się sama (można ją zmienić przy wizycie). Zmiana lub usunięcie pozycji nie zmienia historii już zapisanych wizyt.</p>
+    ${list.length ? `<div class="list">${list.map(x => `<button class="row" data-id="${x.id}">
+      <div class="grow"><div class="title">${esc(x.name)}</div></div>
+      <span class="price sub">${x.price != null ? money(x.price) : 'bez ceny'}</span><span class="chev">›</span></button>`).join('')}</div>`
+      : `<div class="empty">Lista jest pusta.<br><br><button class="btn ${p ? 'prod' : ''}" id="firstCat">+ Dodaj ${p ? 'produkt' : 'usługę'}</button></div>`}`;
+  $main.querySelectorAll('.seg button').forEach(b => b.onclick = () => { state.catKind = b.dataset.k; renderCatalog(); });
+  $main.querySelectorAll('.row[data-id]').forEach(b => b.onclick = () => catForm(kind, catById(kind, b.dataset.id)));
+  document.getElementById('firstCat')?.addEventListener('click', () => catForm(kind));
+}
+function catForm(kind, item) {
+  const p = kind === 'product', isNew = !item;
+  const s = sheet(isNew ? (p ? 'Nowy produkt' : 'Nowa usługa') : (p ? 'Edycja produktu' : 'Edycja usługi'), `
+    <label>Nazwa *</label><input name="name" autocomplete="off" placeholder="${p ? 'np. szampon nawilżający' : 'np. Strzyżenie damskie'}" value="${esc(item?.name)}">
+    <label>Cena domyślna (zł, opcjonalnie)</label><input name="price" inputmode="decimal" placeholder="np. 90" value="${numStr(item?.price)}">
+    ${isNew ? '' : `<button type="button" class="btn danger block" id="delCat" style="margin-top:24px">Usuń z listy</button>`}`, f => {
+    const name = f.name.value.trim(), pr = f.price.value.trim(), price = pr ? parseNum(pr) : null;
+    if (!name) { toast('Podaj nazwę'); return false; }
+    if (pr && (isNaN(price) || price < 0)) { toast('Podaj poprawną cenę'); return false; }
+    if (db.catalog[kind].some(x => x !== item && x.name.toLowerCase() === name.toLowerCase())) { toast('Taka pozycja już jest na liście'); return false; }
+    if (isNew) db.catalog[kind].push({ id: uid(), name, price }); else Object.assign(item, { name, price });
+    save(); renderCatalog(); toast('Zapisano');
+  }, isNew ? 'Dodaj' : 'Zapisz');
+  if (isNew) setTimeout(() => s.form.name.focus(), 250);
+  s.el.querySelector('#delCat')?.addEventListener('click', async () => {
+    if (!await ask(`Usunąć „${item.name}” z listy? Zapisane wizyty się nie zmienią.`)) return;
+    db.catalog[kind] = db.catalog[kind].filter(x => x !== item);
+    save(); s.close(); renderCatalog(); toast('Usunięto z listy');
+  });
+}
+
+function renderSettings() {
+  if (state.settingsPage === 'catalog') return renderCatalog();
+  const st = db.settings;
+  $top.innerHTML = `<h1>Ustawienia</h1>`;
+  $main.innerHTML = `
+    <div class="section-title"><span>Usługi i produkty</span></div>
+    <button class="card row" id="openCat" style="margin-bottom:12px">
+      <div class="grow"><div class="title">Lista usług i produktów</div>
+      <div class="sub">${db.catalog.service.length} usług, ${db.catalog.product.length} produktów – do wyboru w kartotece</div></div><span class="chev">›</span></button>
+
+    <div class="section-title"><span>Progi prowizji (miesięcznie)</span></div>
+    <p class="help" style="margin:0 4px 10px">Prowizja = cały miesięczny obrót × stawka najwyższego osiągniętego progu. Przykład: progi 0 zł → 10%, 10 000 zł → 15%; obrót 12 000 zł → 15% od całości = 1 800 zł. Poniżej najniższego progu prowizja wynosi 0% – żeby liczyła się od pierwszej złotówki, dodaj próg „od 0 zł”.</p>
+    <div class="card">
+      <div class="title">Usługi <span class="sub">– progi od obrotu z usług</span></div>
+      <div id="tiers">${(st.tiers.length ? sortedTiers(st.tiers) : [{}]).map(tierRow).join('')}</div>
+      <button type="button" class="btn secondary block" data-add="tiers" style="margin-top:12px">+ Dodaj próg</button>
+    </div>
+    <div class="card">
+      <div class="title">Sprzedaż produktów <span class="sub">– osobne progi od obrotu ze sprzedaży</span></div>
+      <div id="prodTiers">${(st.prodTiers.length ? sortedTiers(st.prodTiers) : [{}]).map(tierRow).join('')}</div>
+      <button type="button" class="btn prod block" data-add="prodTiers" style="margin-top:12px">+ Dodaj próg</button>
+    </div>
+    <button class="btn block" id="saveSett">Zapisz ustawienia</button>
+
+    <div class="section-title"><span>Kopia danych</span></div>
+    <div class="card">
+      <div class="title">Kopia do pliku (iCloud Drive / Pliki)</div>
+      <p class="help">Klienci: <b>${db.clients.length}</b>, wizyty: <b>${db.visits.length}</b>. Dane są tylko na tym telefonie – tylko kopia w pliku chroni przed utratą lub wymianą telefonu.</p>
+      <label class="radio" style="border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><input type="checkbox" id="remOn" ${meta.fileReminder.enabled ? 'checked' : ''}>
+        <span>Przypominaj co tydzień o kopii do iCloud<small>W wybrany dzień o ${BACKUP_HOUR}:00 (albo przy najbliższym otwarciu po tej porze) pojawi się baner – stuknij „Zapisz kopię” i wybierz iCloud Drive. Wyłącz, jeśli nie używasz iCloud.</small></span></label>
+      <div id="remDayBox" ${meta.fileReminder.enabled ? '' : 'hidden'}><label>Dzień przypomnienia</label>
+        <select id="remDay">${DAYS.map((d, i) => `<option value="${i}"${i === meta.fileReminder.day ? ' selected' : ''}>${d}</option>`).join('')}</select></div>
+      <p class="help">Ostatnia kopia do pliku: <b>${meta.lastFile ? fmtDateTime(meta.lastFile) : 'jeszcze nie zrobiona'}</b>${meta.fileReminder.enabled ? (fileBackupDue() ? '<br><b>Kopia jest zaległa – zrób ją teraz.</b>' : `<br>Następne przypomnienie: <b>${DAYS_ACC[meta.fileReminder.day]}, ${BACKUP_HOUR}:00</b>`) : ''}</p>
+      <button class="btn block" id="exp">Zapisz kopię teraz</button>
+    </div>
+    <div class="card">
+      <div class="title">Automatyczne kopie w aplikacji</div>
+      <p class="help">Robione same codziennie o ${BACKUP_HOUR}:00 (lub przy najbliższym otwarciu) – ${KEEP_SNAPSHOTS} ostatnich. Chronią przed pomyłką (np. usunięciem klienta), ale nie przed utratą telefonu.</p>
+      <div id="snaps" class="list"><div class="row sub">Wczytywanie…</div></div>
+    </div>
+    <div class="card">
+      <div class="title">Przywróć z pliku</div>
+      <p class="help">Wczytanie kopii <b>zastępuje</b> wszystkie obecne dane w aplikacji (obecny stan zostanie najpierw zapisany jako kopia automatyczna).</p>
+      <button class="btn secondary block" id="imp">Wczytaj plik kopii…</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+    </div>`;
+  drawSnapshots();
+  $main.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
+    const box = document.getElementById(b.dataset.add);
+    box.insertAdjacentHTML('beforeend', tierRow()); box.lastElementChild.querySelector('input').focus();
+  });
+  $main.onclick = e => { if (e.target.classList.contains('rm-tier')) e.target.closest('.tier').remove(); };
+  const readTiers = (id, what) => {
+    const out = [];
+    for (const row of document.getElementById(id).querySelectorAll('.tier')) {
+      const fRaw = row.querySelector('[data-t=from]').value.trim(), rRaw = row.querySelector('[data-t=rate]').value.trim();
+      if (!fRaw && !rRaw) continue;
+      const from = parseNum(fRaw), rate = parseNum(rRaw);
+      if (isNaN(from) || from < 0) throw `${what}: podaj poprawną kwotę progu`;
+      if (isNaN(rate) || rate < 0 || rate > 100) throw `${what}: prowizja musi być od 0 do 100%`;
+      if (out.some(t => t.from === from)) throw `${what}: próg ${money(from)} jest wpisany dwa razy`;
+      out.push({ from, rate });
+    }
+    return sortedTiers(out);
+  };
+  document.getElementById('saveSett').onclick = () => {
+    try { db.settings = { tiers: readTiers('tiers', 'Usługi'), prodTiers: readTiers('prodTiers', 'Sprzedaż') }; }
+    catch (msg) { return toast(msg); }
+    save(); renderSettings(); toast('Zapisano ustawienia');
+  };
+  document.getElementById('exp').onclick = exportData;
+  document.getElementById('openCat').onclick = () => { state.settingsPage = 'catalog'; render(); window.scrollTo(0, 0); };
+  document.getElementById('remOn').onchange = e => {
+    meta.fileReminder.enabled = e.target.checked; saveMeta(); updateBanner(); renderSettings();
+    toast(e.target.checked ? 'Przypomnienie włączone' : 'Przypomnienie wyłączone');
+  };
+  document.getElementById('remDay').onchange = e => {
+    meta.fileReminder.day = Number(e.target.value); saveMeta(); state.bannerShownFor = null; checkBackups(); renderSettings();
+    toast(`Przypomnienie: ${DAYS_ACC[meta.fileReminder.day]}, ${BACKUP_HOUR}:00`);
+  };
+  const file = document.getElementById('file');
+  document.getElementById('imp').onclick = () => file.click();
+  file.onchange = async () => {
+    const f = file.files[0]; if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (!Array.isArray(d.clients) || !Array.isArray(d.visits)) throw new Error();
+      if (!await ask(`Wczytać kopię (${d.clients.length} klientów, ${d.visits.length} wizyt)? Obecne dane zostaną zastąpione.`, 'Wczytaj')) return;
+      await snapPut('przed wczytaniem pliku').catch(() => {});
+      db = normalize({ clients: d.clients, visits: d.visits, settings: d.settings, catalog: d.catalog }); save(); render(); toast('Przywrócono dane');
+    } catch { toast('To nie jest poprawny plik kopii'); }
+    file.value = '';
+  };
+}
+async function exportData() {
+  const name = `salon-kopia-${todayISO()}.json`;
+  const blob = new Blob([JSON.stringify({ app: 'salon', version: 2, exportedAt: new Date().toISOString(), ...db }, null, 2)], { type: 'application/json' });
+  const fileObj = new File([blob], name, { type: 'application/json' });
+  const done = () => { meta.lastFile = new Date().toISOString(); saveMeta(); updateBanner(); if (state.tab === 'settings' || state.tab === 'home') render(); toast('Kopia zapisana'); };
+  if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
+    try { await navigator.share({ files: [fileObj], title: name }); return done(); } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  done();
+}
+
+// ---------- Automatic backups ----------
+// iOS does not let a home-screen web app run in the background or write files on its own, so:
+// 1) every day at BACKUP_HOUR (or the first time the app is opened/brought to front after it) a snapshot
+//    is stored automatically inside the app (IndexedDB, last KEEP_SNAPSHOTS kept);
+// 2) once a week (chosen weekday, BACKUP_HOUR, or the next opening after it) a banner asks for a one-tap
+//    backup to a file (share sheet → iCloud Drive). The reminder can be switched off in Settings.
+// meta (device-only, not in backups) = { lastSnapshot, lastFile, fileReminder: { enabled, day } }
+const META_KEY = 'salon.meta', BACKUP_HOUR = 21, KEEP_SNAPSHOTS = 14;
+const DAYS = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota'];
+const DAYS_ACC = ['niedzielę', 'poniedziałek', 'wtorek', 'środę', 'czwartek', 'piątek', 'sobotę'];
+const meta = (() => { try { return JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch { return {}; } })();
+meta.fileReminder = Object.assign({ enabled: true, day: 6 }, meta.fileReminder);
+function saveMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch {} }
+const fmtDateTime = iso => new Date(iso).toLocaleString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+// Most recent daily BACKUP_HOUR that has already passed.
+function lastDue(now = new Date()) { const d = new Date(now); d.setHours(BACKUP_HOUR, 0, 0, 0); if (now < d) d.setDate(d.getDate() - 1); return d; }
+// Most recent chosen weekday at BACKUP_HOUR that has already passed.
+function lastWeeklyDue(now = new Date()) {
+  const d = new Date(now); d.setHours(BACKUP_HOUR, 0, 0, 0);
+  d.setDate(d.getDate() - (d.getDay() - meta.fileReminder.day + 7) % 7);
+  if (d > now) d.setDate(d.getDate() - 7);
+  return d;
+}
+const hasData = () => db.clients.length > 0 || db.visits.length > 0;
+const fileBackupDue = () => meta.fileReminder.enabled && hasData() && (!meta.lastFile || new Date(meta.lastFile) < lastWeeklyDue());
+
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('salon-backups', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('snapshots', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function snapList() {
+  const d = await idb();
+  return new Promise((res, rej) => { const q = d.transaction('snapshots').objectStore('snapshots').getAll(); q.onsuccess = () => res(q.result.sort((a, b) => b.id.localeCompare(a.id))); q.onerror = () => rej(q.error); });
+}
+async function snapPut(reason) {
+  if (!hasData()) return;
+  const d = await idb();
+  const snap = { id: new Date().toISOString(), reason, clients: db.clients.length, visits: db.visits.length, data: JSON.parse(JSON.stringify(db)) };
+  await new Promise((res, rej) => { const tx = d.transaction('snapshots', 'readwrite'); tx.objectStore('snapshots').put(snap); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+  const old = (await snapList()).slice(KEEP_SNAPSHOTS);
+  if (old.length) await new Promise(res => { const tx = d.transaction('snapshots', 'readwrite'); old.forEach(s => tx.objectStore('snapshots').delete(s.id)); tx.oncomplete = res; tx.onerror = res; });
+}
+async function drawSnapshots() {
+  const el = document.getElementById('snaps'); if (!el) return;
+  let list = [];
+  try { list = await snapList(); } catch { el.innerHTML = `<div class="row sub">Kopie automatyczne niedostępne w tej przeglądarce.</div>`; return; }
+  if (!list.length) { el.innerHTML = `<div class="row sub">Brak – pierwsza powstanie o ${BACKUP_HOUR}:00.</div>`; return; }
+  el.innerHTML = list.map(s => `<div class="row"><div class="grow"><div>${fmtDateTime(s.id)}</div>
+    <div class="sub">${s.clients} klientów, ${s.visits} wizyt${s.reason !== 'auto' ? ' · ' + esc(s.reason) : ''}</div></div>
+    <button class="icon-btn" data-snap="${esc(s.id)}">Przywróć</button></div>`).join('');
+  el.querySelectorAll('[data-snap]').forEach(b => b.onclick = async () => {
+    const s = list.find(x => x.id === b.dataset.snap);
+    if (!await ask(`Przywrócić stan z ${fmtDateTime(s.id)} (${s.clients} klientów, ${s.visits} wizyt)? Obecne dane zostaną zastąpione – ich kopia zostanie zapisana.`, 'Przywróć')) return;
+    await snapPut('przed przywróceniem').catch(() => {});
+    db = normalize(s.data); save(); render(); toast('Przywrócono dane');
+  });
+}
+function updateBanner() {
+  const el = document.getElementById('banner');
+  if (!fileBackupDue() || state.bannerLater) { el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = `<div class="grow"><b>Czas na kopię zapasową</b><div class="sub" style="white-space:normal">Ostatnia kopia do pliku: ${meta.lastFile ? fmtDateTime(meta.lastFile) : 'jeszcze nie zrobiona'}</div></div>
+    <button class="btn" id="bSave" style="padding:9px 12px">Zapisz kopię</button><button class="icon-btn" id="bLater" aria-label="Później" style="color:var(--muted)">✕</button>`;
+  document.getElementById('bSave').onclick = exportData;
+  document.getElementById('bLater').onclick = () => { state.bannerLater = true; updateBanner(); };
+}
+let backupTimer;
+async function checkBackups() {
+  if (hasData() && (!meta.lastSnapshot || new Date(meta.lastSnapshot) < lastDue())) {
+    try { await snapPut('auto'); meta.lastSnapshot = new Date().toISOString(); saveMeta(); } catch {}
+    if (state.tab === 'settings') drawSnapshots();
+  }
+  if (fileBackupDue() && state.bannerShownFor !== lastWeeklyDue().toISOString()) { state.bannerLater = false; state.bannerShownFor = lastWeeklyDue().toISOString(); }
+  updateBanner();
+  // If the app stays open, fire again at the next BACKUP_HOUR.
+  clearTimeout(backupTimer);
+  const n = new Date(), t = new Date(n); t.setHours(BACKUP_HOUR, 0, 5, 0); if (t <= n) t.setDate(t.getDate() + 1);
+  backupTimer = setTimeout(checkBackups, t - n);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBackups(); });
+
+let toastTimer;
+function toast(msg) {
+  document.querySelector('.toast')?.remove(); clearTimeout(toastTimer);
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t);
+  toastTimer = setTimeout(() => t.remove(), 2200);
+}
+// In-app confirmation dialog (native confirm() is unreliable in embedded/standalone web views). Resolves true/false.
+function ask(message, okLabel = 'Usuń') {
+  return new Promise(resolve => {
+    const back = document.createElement('div');
+    back.className = 'ask-back';
+    back.innerHTML = `<div class="ask" role="alertdialog" aria-modal="true"><p>${esc(message)}</p>
+      <div class="ask-btns"><button type="button" class="btn ghost" data-no>Anuluj</button><button type="button" class="btn ${okLabel === 'Usuń' ? 'del' : ''}" data-yes>${esc(okLabel)}</button></div></div>`;
+    document.body.appendChild(back);
+    const done = v => { back.remove(); resolve(v); };
+    back.querySelector('[data-no]').onclick = () => done(false);
+    back.querySelector('[data-yes]').onclick = () => done(true);
+    back.addEventListener('click', e => { if (e.target === back) done(false); });
+  });
+}
+
+render();
+checkBackups();
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
